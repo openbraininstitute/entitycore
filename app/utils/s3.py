@@ -6,8 +6,8 @@ import os
 import threading
 import uuid
 from pathlib import Path
-from typing import IO, Protocol, TypedDict
-from urllib.parse import quote, urlparse, urlunparse
+from typing import IO, Any, Protocol, TypedDict
+from urllib.parse import quote
 from uuid import UUID
 
 import boto3.session
@@ -116,6 +116,9 @@ def get_s3_client(storage: StorageUnion) -> S3Client:
 
     Implements StorageClientFactory.
 
+    The clients of the storages that aren't open sign with SigV4, also the presigned URLs,
+    which botocore would otherwise sign with SigV2.
+
     ``boto3.client()`` uses a shared default session and must not be called concurrently
     from multiple threads, as it may cause response ordering issues or interpreter failures
     from underlying SSL modules.
@@ -137,6 +140,7 @@ def get_s3_client(storage: StorageUnion) -> S3Client:
             )
         else:
             config = botocore.client.Config(
+                signature_version="s3v4",
                 max_pool_connections=settings.S3_MAX_WORKERS,
             )
         clients[storage.type] = boto3.session.Session().client(
@@ -340,16 +344,33 @@ def delete_directory_storage_objects(
     )
 
 
-def _apply_presigned_url_netloc(url: str) -> str:
-    """Rewrite the presigned URL netloc with ``S3_PRESIGNED_URL_NETLOC`` when configured.
+@functools.cache
+def _cached_presign_client(endpoint_url: str, region_name: str, signature_version: Any) -> S3Client:
+    """Return a client that presigns for ``endpoint_url``, one per endpoint, region and signer.
 
-    Only the authority (host:port) is replaced, keeping the signature valid; used to make URLs
-    reachable from the host when the service talks to S3 via a docker-internal hostname.
+    The client only presigns, which makes no network call.
     """
-    if settings.S3_PRESIGNED_URL_NETLOC:
-        parsed = urlparse(url)
-        return urlunparse(parsed._replace(netloc=settings.S3_PRESIGNED_URL_NETLOC))
-    return url
+    return boto3.session.Session().client(
+        "s3",
+        region_name=region_name,
+        endpoint_url=endpoint_url,
+        config=botocore.client.Config(signature_version=signature_version),
+    )
+
+
+def _presign_client(s3_client: S3Client) -> S3Client:
+    """Return the client that presigns the URLs of ``s3_client``.
+
+    With ``S3_PRESIGNED_URL_ENDPOINT_URL`` set, a client of that endpoint signs, because SigV4
+    signs the host and it can't be replaced afterwards.
+    """
+    if not settings.S3_PRESIGNED_URL_ENDPOINT_URL:
+        return s3_client
+    return _cached_presign_client(
+        settings.S3_PRESIGNED_URL_ENDPOINT_URL,
+        s3_client.meta.region_name,
+        getattr(s3_client.meta.config, "signature_version", None),
+    )
 
 
 def generate_presigned_url(
@@ -365,33 +386,14 @@ def generate_presigned_url(
     """
     url = None
     try:
-        url = s3_client.generate_presigned_url(
+        url = _presign_client(s3_client).generate_presigned_url(
             operation,
             Params={"Bucket": bucket_name, "Key": s3_key},
             ExpiresIn=settings.S3_PRESIGNED_URL_EXPIRATION,
         )
     except Exception:  # ruff:ignore[blind-except]
         L.exception("Error generating presigned URL for s3://{}/{}", bucket_name, s3_key)
-    return _apply_presigned_url_netloc(url) if url is not None else None
-
-
-@functools.cache
-def _sigv4_presign_client(endpoint_url: str | None, region_name: str) -> S3Client:
-    """Return an S3 client that presigns with SigV4, one per endpoint and region.
-
-    botocore presigns S3 URLs with SigV2 by default, and SigV2 does not sign If-None-Match or
-    Content-Length, so S3 would not enforce them. SigV4 signs every header given.
-    SigV4 also signs the host, so the host can't be swapped after signing as
-    ``_apply_presigned_url_netloc`` does. The caller passes the public endpoint instead.
-    With no endpoint, boto3 picks it as for the storage client, so AWS gets virtual-hosted URLs.
-    The client only presigns, which makes no network call.
-    """
-    return boto3.session.Session().client(
-        "s3",
-        region_name=region_name,
-        endpoint_url=endpoint_url,
-        config=botocore.client.Config(signature_version="s3v4"),
-    )
+    return url
 
 
 def generate_presigned_put_url_for_bytes(
@@ -408,8 +410,8 @@ def generate_presigned_put_url_for_bytes(
     """Presign a PUT that S3 accepts only for these bytes, and only while the key is free.
 
     Args:
-        s3_client: S3 client of the storage. Its region is reused, and its endpoint when
-            ``S3_PRESIGNED_URL_NETLOC`` is set.
+        s3_client: S3 client of the storage, signing with SigV4. SigV2 doesn't sign
+            If-None-Match or Content-Length, so S3 wouldn't enforce them.
         bucket_name: name of the S3 bucket.
         s3_key: S3 object key the upload creates.
         size: exact size of the content in bytes.
@@ -427,13 +429,7 @@ def generate_presigned_put_url_for_bytes(
     checksum = base64.b64encode(bytes.fromhex(sha256_hex)).decode()
     disposition = "inline" if inline else "attachment"
     content_disposition = f"{disposition}; filename*=UTF-8''{quote(Path(s3_key).name, safe='')}"
-    endpoint_url = (
-        _apply_presigned_url_netloc(s3_client.meta.endpoint_url)
-        if settings.S3_PRESIGNED_URL_NETLOC
-        else None
-    )
-    signer = _sigv4_presign_client(endpoint_url, s3_client.meta.region_name)
-    url = signer.generate_presigned_url(
+    url = _presign_client(s3_client).generate_presigned_url(
         "put_object",
         Params={
             "Bucket": bucket_name,
@@ -488,7 +484,7 @@ def multipart_upload_create_part_presigned_url(
     upload_id: str,
     part_number: int,
 ) -> str:
-    url = s3_client.generate_presigned_url(
+    return _presign_client(s3_client).generate_presigned_url(
         "upload_part",
         Params={
             "Bucket": bucket,
@@ -498,7 +494,6 @@ def multipart_upload_create_part_presigned_url(
         },
         ExpiresIn=settings.S3_PRESIGNED_URL_EXPIRATION,
     )
-    return _apply_presigned_url_netloc(url)
 
 
 def multipart_upload_list_parts(

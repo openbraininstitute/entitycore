@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 import boto3
+import botocore.client
 import pytest
 from fastapi.testclient import TestClient
 from moto import mock_aws
@@ -127,9 +128,9 @@ def _configure_logging():
 
 @pytest.fixture(scope="session")
 def s3():
-    """Return a mocked S3 client."""
+    """Return a mocked S3 client, signing with SigV4 as the clients of `get_s3_client`."""
     with mock_aws():
-        yield boto3.client("s3")
+        yield boto3.client("s3", config=botocore.client.Config(signature_version="s3v4"))
 
 
 @pytest.fixture(scope="session")

@@ -64,8 +64,8 @@ class Settings(BaseSettings):
     AUTH_CACHE_MAX_TTL: int = 300  # seconds
     AUTH_CACHE_INFO: bool = False
 
-    # to override the presigned url hostname and port when running locally
-    S3_PRESIGNED_URL_NETLOC: str | None = None
+    # S3 endpoint for presigned urls, if not the service's (e.g. http://127.0.0.1:9000 in docker)
+    S3_PRESIGNED_URL_ENDPOINT_URL: str | None = None
     S3_PRESIGNED_URL_EXPIRATION: int = 6 * 3600  # 6 hours
     # upload_fileobj: data flows through the service
     S3_MULTIPART_UPLOAD_THRESHOLD: int = 100 * MB

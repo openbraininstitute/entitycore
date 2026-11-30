@@ -45,6 +45,21 @@ EMPTY_FILE_SIZE = 0
 
 DUMMY_DIGEST = "a" * 64
 
+SIGV4_PARAMS = {
+    "X-Amz-Algorithm",
+    "X-Amz-Credential",
+    "X-Amz-Date",
+    "X-Amz-Expires",
+    "X-Amz-SignedHeaders",
+    "X-Amz-Signature",
+}
+
+
+def _assert_sigv4(url):
+    params = parse_qs(urlparse(str(url)).query)
+    assert SIGV4_PARAMS.issubset(params)
+    assert params["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
+
 
 def _get_expected_full_path(entity, path):
     return build_s3_path(
@@ -898,9 +913,8 @@ def test_download_entity_asset(clients, entity, asset):
         follow_redirects=False,
     )
     expected_full_path = _get_expected_full_path(entity, path="morph.asc")
-    expected_params = {"AWSAccessKeyId", "Signature", "Expires"}
     assert response.next_request.url.path.endswith(expected_full_path)
-    assert expected_params.issubset(response.next_request.url.params)
+    _assert_sigv4(response.next_request.url)
 
     # user 2 has no access to entity
     assert_request(
@@ -932,9 +946,8 @@ def test_download_entity_asset(clients, entity, asset):
         follow_redirects=False,
     )
     expected_full_path = _get_expected_full_path(entity, path="morph.asc")
-    expected_params = {"AWSAccessKeyId", "Signature", "Expires"}
     assert response.next_request.url.path.endswith(expected_full_path)
-    assert expected_params.issubset(response.next_request.url.params)
+    _assert_sigv4(response.next_request.url)
 
     # try to download an asset with non-existent entity id
     data = assert_request(
@@ -979,7 +992,6 @@ def test_download_entity_asset__uploading(client, entity, uploading_asset):
 def test_head_entity_asset(clients, entity, asset):
     """HEAD redirects to a head_object URL (distinct from GET's get_object URL)."""
     expected_full_path = _get_expected_full_path(entity, path="morph.asc")
-    expected_params = {"AWSAccessKeyId", "Signature", "Expires"}
 
     get_response = assert_request(
         clients.user_1.get,
@@ -994,11 +1006,11 @@ def test_head_entity_asset(clients, entity, asset):
         follow_redirects=False,
     )
     assert head_response.next_request.url.path.endswith(expected_full_path)
-    assert expected_params.issubset(head_response.next_request.url.params)
+    _assert_sigv4(head_response.next_request.url)
     # Different S3 operations must produce different signatures.
     assert (
-        head_response.next_request.url.params["Signature"]
-        != get_response.next_request.url.params["Signature"]
+        head_response.next_request.url.params["X-Amz-Signature"]
+        != get_response.next_request.url.params["X-Amz-Signature"]
     )
 
     assert_request(
@@ -1025,7 +1037,7 @@ def test_head_entity_asset(clients, entity, asset):
         follow_redirects=False,
     )
     assert admin_response.next_request.url.path.endswith(expected_full_path)
-    assert expected_params.issubset(admin_response.next_request.url.params)
+    _assert_sigv4(admin_response.next_request.url)
 
     assert_request(
         clients.user_1.head,
@@ -1343,9 +1355,7 @@ def test_upload_entity_asset_directory(client, root_circuit):
     for file_path in files_to_upload:
         assert file_path in urls
         url = urls[file_path]
-        assert "AWSAccessKeyId" in url
-        assert "Signature" in url
-        assert "Expires" in url
+        _assert_sigv4(url)
         assert url.startswith("https://")
 
     # duplicate `directory_name`

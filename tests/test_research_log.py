@@ -254,6 +254,8 @@ def test_add_files_to_directory(clients, model, s3, s3_internal_bucket):
     assert data["asset"]["id"] == directory["id"]
     assert set(data["files"]) == {"figures/fig2.png", "results/rates.csv"}
     assert f"{directory['full_path']}/results/rates.csv" in data["files"]["results/rates.csv"]
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(data["files"]["results/rates.csv"]).query)
+    assert query["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
 
     s3.put_object(
         Bucket=s3_internal_bucket, Key=f"{directory['full_path']}/results/rates.csv", Body=b"a,b"

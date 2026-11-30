@@ -5,20 +5,23 @@ import io
 import math
 import uuid
 from unittest.mock import Mock
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import boto3
 import botocore.client
 import botocore.exceptions
 import pytest
 
-from app.config import settings
+from app.config import settings, storages
 from app.db.types import EntityType, StorageType
 from app.utils import s3 as test_module
 
 from tests.utils import PROJECT_ID, VIRTUAL_LAB_ID
 
 pytestmark = pytest.mark.usefixtures("_create_buckets")
+
+STORAGE_ENDPOINT_URL = "http://s3-for-the-service:9000"
+PRESIGNED_URL_ENDPOINT_URL = "http://s3-for-the-users:9000"
 
 
 def _upload(s3, bucket, key, data=b"content"):
@@ -35,6 +38,29 @@ def _exists(s3, bucket, key):
 
 def _read(s3, bucket, key):
     return s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+
+
+def _sigv4_client(endpoint_url=None):
+    return boto3.client(
+        "s3",
+        region_name="us-east-1",
+        endpoint_url=endpoint_url,
+        config=botocore.client.Config(signature_version="s3v4"),
+    )
+
+
+def _assert_sigv4(url):
+    params = parse_qs(urlparse(url).query)
+    assert params["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
+    assert "X-Amz-Signature" in params
+
+
+@pytest.fixture
+def _presigned_url_endpoint_url(monkeypatch):
+    """Freeze the signing time, and give the URLs an endpoint other than the storage's."""
+    now = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    monkeypatch.setattr("botocore.auth.get_current_datetime", lambda: now)
+    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_ENDPOINT_URL", PRESIGNED_URL_ENDPOINT_URL)
 
 
 def test_build_s3_path_private():
@@ -443,16 +469,128 @@ def test_upload_to_s3_single_part_missing_checksum():
     assert result is None
 
 
-def test_presigned_put_url_for_bytes_is_signed_for_the_public_host(monkeypatch):
-    now = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
-    monkeypatch.setattr("botocore.auth.get_current_datetime", lambda: now)
-    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_NETLOC", "127.0.0.1:9000")
+def test_get_s3_client_presigns(monkeypatch):
+    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_ENDPOINT_URL", None)
+    internal = test_module.get_s3_client(storages[StorageType.aws_s3_internal])
+    open_ = test_module.get_s3_client(storages[StorageType.aws_s3_open])
+
+    internal_url = test_module.generate_presigned_url(
+        internal, operation="get_object", bucket_name="bucket", s3_key="a/b.txt"
+    )
+    open_url = test_module.generate_presigned_url(
+        open_, operation="get_object", bucket_name="bucket", s3_key="a/b.txt"
+    )
+
+    assert internal_url is not None
+    _assert_sigv4(internal_url)
+    assert open_url is not None
+    assert not urlparse(open_url).query
+
+
+def test_presign_client_without_endpoint_url_is_the_storage_client(monkeypatch):
+    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_ENDPOINT_URL", None)
+    s3_client = _sigv4_client(STORAGE_ENDPOINT_URL)
+
+    assert test_module._presign_client(s3_client) is s3_client
+
+
+@pytest.mark.usefixtures("_presigned_url_endpoint_url")
+def test_presign_client_with_endpoint_url_keeps_unsigned():
+    unsigned = boto3.client(
+        "s3",
+        region_name="us-west-2",
+        endpoint_url=STORAGE_ENDPOINT_URL,
+        config=botocore.client.Config(signature_version=botocore.UNSIGNED),
+    )
+
+    url = test_module.generate_presigned_url(
+        unsigned, operation="get_object", bucket_name="bucket", s3_key="a/b.txt"
+    )
+
+    assert url == f"{PRESIGNED_URL_ENDPOINT_URL}/bucket/a/b.txt"
+
+
+@pytest.mark.usefixtures("_presigned_url_endpoint_url")
+@pytest.mark.parametrize(
+    ("operation", "params", "presign"),
+    [
+        (
+            "get_object",
+            {},
+            lambda client: test_module.generate_presigned_url(
+                client, operation="get_object", bucket_name="bucket", s3_key="a/b.txt"
+            ),
+        ),
+        (
+            "put_object",
+            {},
+            lambda client: test_module.generate_presigned_url(
+                client, operation="put_object", bucket_name="bucket", s3_key="a/b.txt"
+            ),
+        ),
+        (
+            "upload_part",
+            {"UploadId": "upload-id", "PartNumber": 1},
+            lambda client: test_module.multipart_upload_create_part_presigned_url(
+                client, bucket="bucket", s3_key="a/b.txt", upload_id="upload-id", part_number=1
+            ),
+        ),
+    ],
+)
+def test_presigned_url_is_signed_for_the_presigned_url_endpoint_url(operation, params, presign):
+    url = presign(_sigv4_client(STORAGE_ENDPOINT_URL))
+
+    expected = _sigv4_client(PRESIGNED_URL_ENDPOINT_URL).generate_presigned_url(
+        operation,
+        Params={"Bucket": "bucket", "Key": "a/b.txt", **params},
+        ExpiresIn=settings.S3_PRESIGNED_URL_EXPIRATION,
+    )
+    assert url == expected
+    _assert_sigv4(url)
+
+
+def test_generate_presigned_url_without_endpoint_url(s3, s3_internal_bucket, monkeypatch):
+    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_ENDPOINT_URL", None)
+
+    url = test_module.generate_presigned_url(
+        s3, operation="get_object", bucket_name=s3_internal_bucket, s3_key="some/key.txt"
+    )
+
+    assert url is not None
+    assert urlparse(url).netloc == f"{s3_internal_bucket}.s3.amazonaws.com"
+    _assert_sigv4(url)
+
+
+def test_multipart_upload_create_part_presigned_url_without_endpoint_url(
+    s3, s3_internal_bucket, monkeypatch
+):
+    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_ENDPOINT_URL", None)
+    upload_id = test_module.multipart_upload_initiate(
+        s3,
+        bucket=s3_internal_bucket,
+        s3_key="some/key2.txt",
+        content_type="application/octet-stream",
+    )
+
+    url = test_module.multipart_upload_create_part_presigned_url(
+        s3,
+        bucket=s3_internal_bucket,
+        s3_key="some/key2.txt",
+        upload_id=upload_id,
+        part_number=1,
+    )
+
+    assert urlparse(url).netloc == f"{s3_internal_bucket}.s3.amazonaws.com"
+    _assert_sigv4(url)
+
+
+@pytest.mark.usefixtures("_presigned_url_endpoint_url")
+def test_presigned_put_url_for_bytes_is_signed_for_the_presigned_url_endpoint_url():
     digest = hashlib.sha256(b"x").hexdigest()
     checksum = base64.b64encode(bytes.fromhex(digest)).decode()
-    internal = boto3.client("s3", region_name="us-east-1", endpoint_url="http://rustfs:9000")
 
     url, _headers = test_module.generate_presigned_put_url_for_bytes(
-        internal,
+        _sigv4_client(STORAGE_ENDPOINT_URL),
         bucket_name="bucket",
         s3_key="a/b.txt",
         size=1,
@@ -462,12 +600,6 @@ def test_presigned_put_url_for_bytes_is_signed_for_the_public_host(monkeypatch):
         expires_in=60,
     )
 
-    public = boto3.client(
-        "s3",
-        region_name="us-east-1",
-        endpoint_url="http://127.0.0.1:9000",
-        config=botocore.client.Config(signature_version="s3v4"),
-    )
     params = {
         "Bucket": "bucket",
         "Key": "a/b.txt",
@@ -477,14 +609,16 @@ def test_presigned_put_url_for_bytes_is_signed_for_the_public_host(monkeypatch):
         "ContentDisposition": "inline; filename*=UTF-8''b.txt",
         "ChecksumSHA256": checksum,
     }
-    assert url == public.generate_presigned_url("put_object", Params=params, ExpiresIn=60)
+    expected = _sigv4_client(PRESIGNED_URL_ENDPOINT_URL).generate_presigned_url(
+        "put_object", Params=params, ExpiresIn=60
+    )
+    assert url == expected
+    _assert_sigv4(url)
 
 
 def test_presigned_put_url_for_bytes_pins_the_saved_name():
-    s3 = boto3.client("s3", region_name="us-east-1")
-
     _url, headers = test_module.generate_presigned_put_url_for_bytes(
-        s3,
+        _sigv4_client(),
         bucket_name="bucket",
         s3_key="a/évil name;x.html",
         size=1,
@@ -500,14 +634,12 @@ def test_presigned_put_url_for_bytes_pins_the_saved_name():
 
 
 def test_presigned_put_url_for_bytes_is_virtual_hosted_on_aws(monkeypatch):
-    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_NETLOC", None)
+    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_ENDPOINT_URL", None)
     monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
     monkeypatch.delenv("AWS_ENDPOINT_URL_S3", raising=False)
-    test_module._sigv4_presign_client.cache_clear()
-    aws = boto3.client("s3", region_name="us-east-1")
 
     url, _headers = test_module.generate_presigned_put_url_for_bytes(
-        aws,
+        _sigv4_client(),
         bucket_name="bucket",
         s3_key="a/b.txt",
         size=1,
@@ -516,73 +648,9 @@ def test_presigned_put_url_for_bytes_is_virtual_hosted_on_aws(monkeypatch):
         inline=True,
         expires_in=60,
     )
-    test_module._sigv4_presign_client.cache_clear()
 
     assert url.startswith("https://bucket.s3.amazonaws.com/a/b.txt?")
-
-
-def test_apply_presigned_url_netloc_unset(monkeypatch):
-    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_NETLOC", None)
-    url = "http://rustfs:9000/bucket/key?X-Amz-Signature=abc"
-    assert test_module._apply_presigned_url_netloc(url) == url
-
-
-def test_apply_presigned_url_netloc_set(monkeypatch):
-    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_NETLOC", "127.0.0.1:9000")
-    url = "http://rustfs:9000/bucket/key?X-Amz-Signature=abc"
-    result = test_module._apply_presigned_url_netloc(url)
-    assert urlparse(result).netloc == "127.0.0.1:9000"
-    # only the authority changes; path and query are preserved
-    assert urlparse(result).path == "/bucket/key"
-    assert urlparse(result).query == urlparse(url).query
-
-
-def test_generate_presigned_url_applies_netloc(s3, s3_internal_bucket, monkeypatch):
-    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_NETLOC", "127.0.0.1:9000")
-    url = test_module.generate_presigned_url(
-        s3, operation="get_object", bucket_name=s3_internal_bucket, s3_key="some/key.txt"
-    )
-    assert url is not None
-    assert urlparse(url).netloc == "127.0.0.1:9000"
-
-
-def test_multipart_upload_create_part_presigned_url_applies_netloc(
-    s3, s3_internal_bucket, monkeypatch
-):
-    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_NETLOC", "127.0.0.1:9000")
-    upload_id = test_module.multipart_upload_initiate(
-        s3,
-        bucket=s3_internal_bucket,
-        s3_key="some/key.txt",
-        content_type="application/octet-stream",
-    )
-    url = test_module.multipart_upload_create_part_presigned_url(
-        s3,
-        bucket=s3_internal_bucket,
-        s3_key="some/key.txt",
-        upload_id=upload_id,
-        part_number=1,
-    )
-    assert urlparse(url).netloc == "127.0.0.1:9000"
-
-
-def test_multipart_upload_create_part_presigned_url_no_netloc(s3, s3_internal_bucket, monkeypatch):
-    monkeypatch.setattr(settings, "S3_PRESIGNED_URL_NETLOC", None)
-    upload_id = test_module.multipart_upload_initiate(
-        s3,
-        bucket=s3_internal_bucket,
-        s3_key="some/key2.txt",
-        content_type="application/octet-stream",
-    )
-    url = test_module.multipart_upload_create_part_presigned_url(
-        s3,
-        bucket=s3_internal_bucket,
-        s3_key="some/key2.txt",
-        upload_id=upload_id,
-        part_number=1,
-    )
-    # unchanged: netloc remains whatever the moto client produced (not 127.0.0.1:9000)
-    assert urlparse(url).netloc != "127.0.0.1:9000"
+    _assert_sigv4(url)
 
 
 def test_delete_objects_batch_all_succeed(s3, s3_internal_bucket):

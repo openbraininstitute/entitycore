@@ -1,4 +1,5 @@
 import io
+from datetime import datetime
 from http import HTTPStatus
 from unittest.mock import ANY, patch
 from urllib.parse import parse_qs, urlparse
@@ -9,7 +10,7 @@ from moto import mock_aws
 
 from app.config import settings, storages
 from app.db.model import Asset, Entity
-from app.db.types import AssetLabel, ContentType, EntityType, StorageType
+from app.db.types import AssetLabel, AssetStatus, ContentType, EntityType, StorageType
 from app.dependencies import auth
 from app.errors import ApiErrorCode
 from app.schemas.api import ErrorResponse
@@ -1736,13 +1737,18 @@ def test_multipart_asset_upload(db, client, entity, s3, s3_internal_bucket):
     ).json()
 
     assert completed_data["status"] == "created"
+    assert completed_data["creation_date"] == data["creation_date"]
+    assert datetime.fromisoformat(completed_data["update_date"]) > datetime.fromisoformat(
+        data["update_date"]
+    )
 
     # sanity check if db asset changes persisted
-    completed_data = assert_request(
+    saved_data = assert_request(
         client.get,
         url=f"{route(entity.type)}/{entity.id}/assets/{data['id']}",
     ).json()
-    assert completed_data["status"] == "created"
+    assert saved_data["status"] == "created"
+    assert saved_data["update_date"] == completed_data["update_date"]
 
     # get file from s3 and check concatenation is correct
     content = s3.get_object(Bucket=s3_internal_bucket, Key=data["full_path"])["Body"].read()
@@ -2161,7 +2167,7 @@ def _extract_upload_id(url):
     return parse_qs(urlparse(url).query)["uploadId"][0]
 
 
-def test_multipart_directory_upload(client, root_circuit, s3, s3_internal_bucket):
+def test_multipart_directory_upload(db, client, root_circuit, s3, s3_internal_bucket):
     """Test initiating, uploading parts, and completing a multipart directory upload."""
     entity_type = route(root_circuit.type)
     entity_id = root_circuit.id
@@ -2231,6 +2237,13 @@ def test_multipart_directory_upload(client, root_circuit, s3, s3_internal_bucket
 
     assert completed["status"] == "created"
     assert completed["is_directory"] is True
+    assert completed["creation_date"] == parent_asset["creation_date"]
+    completed_update_date = datetime.fromisoformat(completed["update_date"])
+    assert completed_update_date > datetime.fromisoformat(parent_asset["update_date"])
+    for file_asset in file_assets:
+        child = db.get(Asset, file_asset["id"])
+        assert child.status == AssetStatus.CREATED
+        assert child.update_date > child.creation_date
 
     # Verify parent asset is listed (children are not)
     assets_response = assert_request(

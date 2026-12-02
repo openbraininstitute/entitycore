@@ -1090,6 +1090,7 @@ def multipart_upload_complete_unverified(
     storage = storages[asset_db.storage_type]
     complete_asset_s3(asset=asset_db, storage=storage, s3_client=storage_client_factory(storage))
     asset_db.status = AssetStatus.CREATED
+    asset_db.update_date = sa.func.statement_timestamp()
     repos.db.flush()
     return AssetRead.model_validate(asset_db)
 
@@ -1363,7 +1364,9 @@ def directory_multipart_upload_complete_unverified(
                 future.result()
         for child in pending_children:
             child.status = AssetStatus.CREATED
+            child.update_date = sa.func.statement_timestamp()
     asset_db.status = AssetStatus.CREATED
+    asset_db.update_date = sa.func.statement_timestamp()
     repos.db.flush()
     return AssetRead.model_validate(asset_db)
 

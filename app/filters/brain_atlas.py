@@ -31,4 +31,7 @@ class BrainAtlasRegionFilter(EntityFilterMixin, CustomFilter):
 
     class Constants(CustomFilter.Constants):
         model = BrainAtlasRegion
-        ordering_model_fields = ["creation_date"]  # ruff:ignore[mutable-class-default]
+        ordering_model_fields = [  # ruff:ignore[mutable-class-default]
+            "creation_date",
+            "update_date",
+        ]

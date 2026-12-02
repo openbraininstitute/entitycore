@@ -21,8 +21,12 @@ class ValidationResultFilter(
     passed: bool | None = None
     validated_entity_id: uuid.UUID | None = None
 
-    order_by: list[str] = ["name"]  # ruff:ignore[mutable-class-default]
+    order_by: list[str] = ["-creation_date"]  # ruff:ignore[mutable-class-default]
 
     class Constants(CustomFilter.Constants):
         model = ValidationResult
-        ordering_model_fields = ["name"]  # ruff:ignore[mutable-class-default]
+        ordering_model_fields = [  # ruff:ignore[mutable-class-default]
+            "creation_date",
+            "update_date",
+            "name",
+        ]

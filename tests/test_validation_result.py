@@ -283,3 +283,33 @@ def test_filtering__many_entries(client, models, morphology_id, emodel_id):
         },
     ).json()["data"]
     assert len(data) == len(models)
+
+
+@pytest.mark.parametrize("field", ["creation_date", "update_date"])
+def test_sorting(client, models, field):
+    expected_ids = [m["id"] for m in models]
+
+    data = assert_request(client.get, url=ROUTE, params={"order_by": field}).json()["data"]
+    assert [d["id"] for d in data] == expected_ids
+
+    data = assert_request(client.get, url=ROUTE, params={"order_by": f"-{field}"}).json()["data"]
+    assert [d["id"] for d in data] == expected_ids[::-1]
+
+
+def test_sorting__default(client, models):
+    data = assert_request(client.get, url=ROUTE).json()["data"]
+    assert [d["id"] for d in data] == [m["id"] for m in reversed(models)]
+
+
+@pytest.mark.usefixtures("models")
+def test_sorting__by_name(client):
+    data = assert_request(client.get, url=ROUTE, params={"order_by": "name"}).json()["data"]
+    assert [d["name"] for d in data] == ["e1", "e2", "m1", "m2"]
+
+    data = assert_request(client.get, url=ROUTE, params={"order_by": "-name"}).json()["data"]
+    assert [d["name"] for d in data] == ["m2", "m1", "e2", "e1"]
+
+
+def test_sorting__invalid_field(client):
+    response = client.get(ROUTE, params={"order_by": "passed"})
+    assert response.status_code == 422

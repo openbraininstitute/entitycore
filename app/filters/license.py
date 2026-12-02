@@ -11,4 +11,8 @@ class LicenseFilter(IdFilterMixin, NameFilterMixin, ILikeSearchFilterMixin, Cust
 
     class Constants(CustomFilter.Constants):
         model = License
-        ordering_model_fields = ["creation_date"]  # ruff:ignore[mutable-class-default]
+        ordering_model_fields = [  # ruff:ignore[mutable-class-default]
+            "creation_date",
+            "update_date",
+            "name",
+        ]

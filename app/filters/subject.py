@@ -36,7 +36,11 @@ class SubjectFilter(
 
     class Constants(CustomFilter.Constants):
         model = Subject
-        ordering_model_fields = ["creation_date"]  # ruff:ignore[mutable-class-default]
+        ordering_model_fields = [  # ruff:ignore[mutable-class-default]
+            "creation_date",
+            "update_date",
+            "name",
+        ]
 
 
 class SubjectFilterMixin:

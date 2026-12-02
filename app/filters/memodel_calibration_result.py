@@ -9,11 +9,14 @@ class MEModelCalibrationResultFilter(
     CustomFilter,
     EntityFilterMixin,
 ):
-    passed: bool | None = None
     calibrated_entity_id: uuid.UUID | None = None
 
-    order_by: list[str] = ["calibrated_entity_id"]  # ruff:ignore[mutable-class-default]
+    order_by: list[str] = ["-creation_date"]  # ruff:ignore[mutable-class-default]
 
     class Constants(CustomFilter.Constants):
         model = MEModelCalibrationResult
-        ordering_model_fields = ["calibrated_entity_id"]  # ruff:ignore[mutable-class-default]
+        ordering_model_fields = [  # ruff:ignore[mutable-class-default]
+            "creation_date",
+            "update_date",
+            "calibrated_entity_id",
+        ]

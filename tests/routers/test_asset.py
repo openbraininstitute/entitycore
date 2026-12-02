@@ -265,7 +265,10 @@ def test_upload_entity_asset(client, entity, monkeypatch):
         "status": "created",
         "label": "morphology",
         "storage_type": StorageType.aws_s3_internal,
+        "creation_date": ANY,
+        "update_date": ANY,
     }
+    assert data["creation_date"] == data["update_date"]
 
     # try to upload again the same file with the same path
     response = _upload_entity_asset(
@@ -359,6 +362,8 @@ def test_upload_entity_asset(client, entity, monkeypatch):
         "status": "created",
         "label": "morphology",
         "storage_type": StorageType.aws_s3_internal,
+        "creation_date": ANY,
+        "update_date": ANY,
     }
 
     # try to upload a file too big
@@ -711,6 +716,8 @@ def test_register_entity_asset_as_file(client, entity):
         "size": -1,
         "status": "created",
         "storage_type": "aws_s3_open",
+        "creation_date": ANY,
+        "update_date": ANY,
     }
 
 
@@ -741,6 +748,8 @@ def test_register_entity_asset_as_directory(client, circuit):
         "size": -1,
         "status": "created",
         "storage_type": "aws_s3_open",
+        "creation_date": ANY,
+        "update_date": ANY,
     }
 
 
@@ -850,6 +859,8 @@ def test_get_entity_asset(client, entity, asset):
         "status": "created",
         "label": "morphology",
         "storage_type": StorageType.aws_s3_internal,
+        "creation_date": ANY,
+        "update_date": ANY,
     }
 
     # try to get an asset with non-existent entity id
@@ -894,6 +905,8 @@ def test_get_entity_assets(client, entity, asset):
             "status": "created",
             "label": "morphology",
             "storage_type": StorageType.aws_s3_internal,
+            "creation_date": ANY,
+            "update_date": ANY,
         }
     ]
 

@@ -18,7 +18,10 @@ class ContributionFilter(IdFilterMixin, CreationFilterMixin, CreatorFilterMixin,
 
     class Constants(CustomFilter.Constants):
         model = Contribution
-        ordering_model_fields = ["creation_date"]  # ruff:ignore[mutable-class-default]
+        ordering_model_fields = [  # ruff:ignore[mutable-class-default]
+            "creation_date",
+            "update_date",
+        ]
 
 
 class ContributionFilterMixin:

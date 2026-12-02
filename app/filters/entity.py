@@ -34,7 +34,7 @@ class BasicEntityFilter(CustomFilter):
 
     class Constants(CustomFilter.Constants):
         model = Entity
-        ordering_model_fields = ["creation_date", "update_date", "name"]  # ruff:ignore[mutable-class-default]
+        ordering_model_fields = ["creation_date", "update_date"]  # ruff:ignore[mutable-class-default]
 
 
 class NestedEntityFilter(CustomFilter, IdFilterMixin):

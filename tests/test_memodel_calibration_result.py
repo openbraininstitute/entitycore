@@ -211,3 +211,31 @@ def test_filtering__many_entries(client, models, memodel_id):
         },
     ).json()["data"]
     assert len(data) == len(models)
+
+
+def test_sorting__default(client, models):
+    data = assert_request(client.get, url=ROUTE).json()["data"]
+    assert [d["id"] for d in data] == [m["id"] for m in reversed(models)]
+
+
+@pytest.mark.parametrize("field", ["creation_date", "update_date"])
+def test_sorting(client, models, field):
+    expected_ids = [m["id"] for m in models]
+
+    data = assert_request(client.get, url=ROUTE, params={"order_by": field}).json()["data"]
+    assert [d["id"] for d in data] == expected_ids
+
+    data = assert_request(client.get, url=ROUTE, params={"order_by": f"-{field}"}).json()["data"]
+    assert [d["id"] for d in data] == expected_ids[::-1]
+
+
+def test_sorting__invalid_field(client):
+    response = client.get(ROUTE, params={"order_by": "threshold_current"})
+    assert response.status_code == 422
+
+
+def test_filtering__passed_not_allowed(client):
+    # `passed` isn't a field of the calibration result, it used to cause a 500
+    response = client.get(ROUTE, params={"passed": "true"})
+    assert response.status_code == 422
+    assert response.json()["details"]["unknown_params"] == ["passed"]

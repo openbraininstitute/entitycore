@@ -904,6 +904,67 @@ def test_get_entity_assets(client, entity, asset):
     assert error.error_code == ApiErrorCode.ENTITY_NOT_FOUND
 
 
+@pytest.fixture
+def entity_assets(client, entity, tmp_path) -> dict[str, dict]:
+    files = [
+        ("b.swc", "morphology", "application/swc", 30),
+        ("a.asc", "morphology", "application/asc", 10),
+        ("c.h5", "morphology_with_spines", "application/x-hdf5", 20),
+    ]
+    assets = {}
+    for name, label, content_type, size in files:
+        filepath = tmp_path / name
+        filepath.write_bytes(b"x" * size)
+        response = _upload_entity_asset(
+            client,
+            entity_type=entity.type,
+            entity_id=entity.id,
+            label=label,
+            file_upload_name=name,
+            content_type=content_type,
+            filepath=filepath,
+        )
+        assert response.status_code == 201, response.text
+        assets[name] = response.json()
+    return assets
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({}, ["c.h5", "a.asc", "b.swc"]),
+        ({"label": "morphology"}, ["a.asc", "b.swc"]),
+        ({"label__in": ["morphology_with_spines"]}, ["c.h5"]),
+        ({"content_type": "application/swc"}, ["b.swc"]),
+        ({"content_type__in": ["application/swc", "application/asc"]}, ["a.asc", "b.swc"]),
+        ({"path": "a.asc"}, ["a.asc"]),
+        ({"path__in": ["a.asc", "c.h5"]}, ["c.h5", "a.asc"]),
+        ({"path__ilike": "%.h5"}, ["c.h5"]),
+        ({"is_directory": True}, []),
+        ({"status": "created"}, ["c.h5", "a.asc", "b.swc"]),
+        ({"order_by": "path"}, ["a.asc", "b.swc", "c.h5"]),
+        ({"order_by": "-path"}, ["c.h5", "b.swc", "a.asc"]),
+        ({"order_by": "size"}, ["a.asc", "c.h5", "b.swc"]),
+        ({"order_by": "-size"}, ["b.swc", "c.h5", "a.asc"]),
+        ({"order_by": "creation_date"}, ["b.swc", "a.asc", "c.h5"]),
+        ({"order_by": "update_date"}, ["b.swc", "a.asc", "c.h5"]),
+    ],
+)
+@pytest.mark.usefixtures("entity_assets")
+def test_get_entity_assets__filter_and_sort(clients, entity, params, expected):
+    for client, prefix in [(clients.user_1, ""), (clients.admin, "/admin")]:
+        data = assert_request(
+            client.get, url=f"{prefix}{route(entity.type)}/{entity.id}/assets", params=params
+        ).json()["data"]
+        assert [d["path"] for d in data] == expected
+
+
+@pytest.mark.parametrize("field", ["meta", "label", "content_type"])
+def test_get_entity_assets__invalid_sort(client, entity, field):
+    response = client.get(f"{route(entity.type)}/{entity.id}/assets", params={"order_by": field})
+    assert response.status_code == 422
+
+
 def test_download_entity_asset(clients, entity, asset):
 
     response = assert_request(

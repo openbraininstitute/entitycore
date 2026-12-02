@@ -1,10 +1,15 @@
+import importlib
+import pkgutil
 from unittest.mock import ANY
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.orm import ColumnProperty
 
+from app import filters as filters_package
 from app.application import app
 from app.db.model import CellMorphology, License
+from app.filters.base import NESTED_SEPARATOR, CustomFilter, nested_filter_type
 from app.filters.cell_morphology import CellMorphologyFilter
 from app.filters.subject import NestedSubjectFilter
 
@@ -123,3 +128,51 @@ def test_sort_unsupported_nested_ordering_part():
         match="Unsupported ordering part 'bad_part' in 'subject__bad_part__name'",
     ):
         invalid_filter.sort(sa.select(CellMorphology))
+
+
+def _all_filters() -> list[type[CustomFilter]]:
+    for module in pkgutil.iter_modules(filters_package.__path__):
+        importlib.import_module(f"{filters_package.__name__}.{module.name}")
+    result, stack = [], [CustomFilter]
+    while stack:
+        cls = stack.pop()
+        for subclass in cls.__subclasses__():
+            stack.append(subclass)
+            if getattr(subclass.Constants, "ordering_model_fields", None):
+                result.append(subclass)
+    return sorted(set(result), key=lambda c: f"{c.__module__}.{c.__qualname__}")
+
+
+def _resolve_ordering_field(filter_cls: type[CustomFilter], field: str):
+    *parts, field_name = field.split(NESTED_SEPARATOR)
+    for part in parts:
+        part_field = filter_cls.model_fields.get(part)
+        nested_cls = nested_filter_type(part_field.annotation) if part_field else None
+        assert nested_cls is not None, f"{part!r} is not a nested filter of {filter_cls}"
+        filter_cls = nested_cls
+    model = filter_cls.Constants.model
+    attribute = getattr(model, field_name, None)
+    assert attribute is not None, f"{model.__name__} has no attribute {field_name!r}"
+    return attribute
+
+
+@pytest.mark.parametrize("filter_cls", _all_filters(), ids=lambda c: c.__qualname__)
+def test_ordering_model_fields(filter_cls):
+    """Check that every sortable field of every filter resolves to a column."""
+    ordering_fields = filter_cls.Constants.ordering_model_fields
+    assert len(ordering_fields) == len(set(ordering_fields))
+
+    for field in ordering_fields:
+        attribute = _resolve_ordering_field(filter_cls, field)
+        prop = getattr(attribute, "property", None)
+        # hybrid properties used for sorting expose an SQL expression instead of a mapper property
+        assert isinstance(prop, ColumnProperty) or prop is None, (
+            f"{filter_cls.__qualname__}: {field!r} is not a column"
+        )
+        assert isinstance(attribute.__clause_element__(), sa.ColumnElement), field
+
+    # pydantic doesn't validate defaults, so a wrong default order_by would only fail at query time
+    order_by_field = filter_cls.model_fields.get(filter_cls.Constants.ordering_field_name)
+    if order_by_field and order_by_field.default:
+        for value in order_by_field.default:
+            assert value.lstrip("+-") in ordering_fields, value

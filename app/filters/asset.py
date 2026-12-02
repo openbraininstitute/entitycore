@@ -10,9 +10,13 @@ class AssetFilter(CustomFilter):
 
     label: AssetLabel | None = None
     label__in: list[AssetLabel] | None = None
+    label__neq: AssetLabel | None = None
+    label__not_in: list[AssetLabel] | None = None
 
     content_type: ContentType | None = None
     content_type__in: list[ContentType] | None = None
+    content_type__neq: ContentType | None = None
+    content_type__not_in: list[ContentType] | None = None
 
     is_directory: bool | None = None
 

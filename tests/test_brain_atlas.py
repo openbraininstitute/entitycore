@@ -105,6 +105,8 @@ def test_brain_atlas(db, client, species_id, user_id):
                 "size": 31,
                 "status": "created",
                 "storage_type": StorageType.aws_s3_internal,
+                "creation_date": ANY,
+                "update_date": ANY,
             }
         ],
         "creation_date": ANY,
@@ -184,6 +186,8 @@ def test_brain_atlas(db, client, species_id, user_id):
         "size": 31,
         "status": "created",
         "storage_type": StorageType.aws_s3_internal,
+        "creation_date": ANY,
+        "update_date": ANY,
     }
     assert response.json()["data"] == [
         {

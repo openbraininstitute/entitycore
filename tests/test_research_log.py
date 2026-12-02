@@ -4,6 +4,7 @@ import json
 import mimetypes
 import urllib.parse
 import uuid
+from datetime import datetime
 from unittest.mock import Mock
 
 import boto3
@@ -554,6 +555,10 @@ def test_replace_document(clients, model, s3, s3_internal_bucket):
     assert replaced["full_path"] == first["full_path"]
     assert replaced["size"] == len(new_content)
     assert replaced["sha256_digest"] == hashlib.sha256(new_content).hexdigest()
+    assert replaced["creation_date"] == first["creation_date"]
+    assert datetime.fromisoformat(replaced["update_date"]) > datetime.fromisoformat(
+        first["update_date"]
+    )
     assert response.headers[HeaderKey.etag] == f'"{replaced["sha256_digest"]}"'
     head = s3.head_object(Bucket=s3_internal_bucket, Key=first["full_path"])
     assert head["ContentType"] == "text/markdown"

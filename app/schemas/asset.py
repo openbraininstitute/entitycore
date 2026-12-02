@@ -23,7 +23,7 @@ from app.db.types import (
     LabelRequirements,
     StorageType,
 )
-from app.schemas.base import Schema
+from app.schemas.base import Schema, TimestapMixin
 
 
 def validate_no_control_chars(s: str) -> str:
@@ -114,7 +114,7 @@ class SizeAndDigestMixin(Schema):
     sha256_digest: Sha256Digest | None
 
 
-class AssetRead(AssetBase, SizeAndDigestMixin):
+class AssetRead(AssetBase, SizeAndDigestMixin, TimestapMixin):
     """Asset model for responses."""
 
     id: uuid.UUID

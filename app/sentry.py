@@ -26,14 +26,13 @@ def init_sentry() -> None:
         traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
         profile_session_sample_rate=settings.SENTRY_PROFILE_SESSION_SAMPLE_RATE,
         profile_lifecycle="trace",
-        # similar to send_default_pii=False in sentry-sdk 2.x, see the 3.x MIGRATION_GUIDE.md
+        # same data as sent by sentry-sdk 2.x with send_default_pii=False
         data_collection={
             "user_info": False,
-            "http_bodies": [],
             "gen_ai": {"inputs": False, "outputs": False},
             "database_query_data": False,
             "http_headers": {"request": {"mode": "denylist", "terms": _PII_TERMS}},
-            "cookies": {"mode": "denylist", "terms": _PII_TERMS},
+            "cookies": {"mode": "off"},
             "url_query_params": {"mode": "denylist", "terms": _PII_TERMS},
             # local variables are collected, with the sensitive values filtered as in 2.x
             "stack_frame_variables": {"mode": "denylist"},
@@ -42,7 +41,6 @@ def init_sentry() -> None:
             LoguruIntegration(
                 level=None,  # don't send the logs to Sentry Logs
                 event_level=logging.ERROR,
-                breadcrumb_level=logging.INFO,
             ),
         ],
     )

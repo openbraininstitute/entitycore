@@ -10,7 +10,7 @@ from app.db.model import EmbeddingMixin
 from app.errors import ApiError, ApiErrorCode
 from app.utils import embedding as test_module
 
-OPENAI_REQUEST = httpx2.Request("POST", "https://api.openai.com/v1/embeddings")
+OPENAI_REQUEST = httpx2.Request("POST", "http://testserver/embeddings")
 
 
 def test_settings():

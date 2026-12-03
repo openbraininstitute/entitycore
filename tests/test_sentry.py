@@ -21,6 +21,7 @@ def test_init_sentry():
     assert "logging" not in client.integrations
     data_collection = client.options["data_collection"]
     assert data_collection["user_info"] is False
-    assert data_collection["http_bodies"] == []
+    assert data_collection["http_bodies"]  # request bodies are sent as in 2.x
+    assert data_collection["cookies"]["mode"] == "off"
     assert data_collection["database_query_data"] is False
     assert data_collection["stack_frame_variables"]["mode"] == "denylist"

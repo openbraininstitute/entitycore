@@ -2,12 +2,15 @@
 
 from unittest.mock import Mock, patch
 
+import httpx2
 import pytest
 from openai import APIConnectionError, APIStatusError
 
 from app.db.model import EmbeddingMixin
 from app.errors import ApiError, ApiErrorCode
 from app.utils import embedding as test_module
+
+OPENAI_REQUEST = httpx2.Request("POST", "https://api.openai.com/v1/embeddings")
 
 
 def test_settings():
@@ -88,7 +91,7 @@ def test_generate_embedding_api_connection_error(monkeypatch):
 
     mock_client = Mock()
     mock_client.embeddings.create.side_effect = APIConnectionError(
-        message="Connection failed", request=Mock()
+        message="Connection failed", request=OPENAI_REQUEST
     )
     mock_openai_class = Mock(return_value=mock_client)
     monkeypatch.setattr("app.utils.embedding.openai.OpenAI", mock_openai_class)
@@ -111,7 +114,9 @@ def test_generate_embedding_api_status_error(monkeypatch):
 
     mock_client = Mock()
     mock_client.embeddings.create.side_effect = APIStatusError(
-        message="Rate limit exceeded", response=Mock(), body={}
+        message="Rate limit exceeded",
+        response=httpx2.Response(429, request=OPENAI_REQUEST),
+        body={},
     )
     mock_openai_class = Mock(return_value=mock_client)
     monkeypatch.setattr("app.utils.embedding.openai.OpenAI", mock_openai_class)

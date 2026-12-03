@@ -17,3 +17,10 @@ def test_init_sentry():
         client.options["profile_session_sample_rate"] == settings.SENTRY_PROFILE_SESSION_SAMPLE_RATE
     )
     assert client.options["profile_lifecycle"] == "trace"
+    assert "loguru" in client.integrations
+    assert "logging" not in client.integrations
+    data_collection = client.options["data_collection"]
+    assert data_collection["user_info"] is False
+    assert data_collection["http_bodies"] == []
+    assert data_collection["database_query_data"] is False
+    assert data_collection["stack_frame_variables"]["mode"] == "denylist"

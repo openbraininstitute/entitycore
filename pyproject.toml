@@ -38,7 +38,7 @@ build-backend = "setuptools.build_meta"
 [dependency-groups]
 dev = [
     "coverage[toml]",
-    "moto[s3]>=5.0.28",
+    "moto[s3]>=5.0.28,!=5.2.6",  # 5.2.6 checks s3:HeadObject instead of s3:GetObject for HeadObject
     "pyright>=1.1.400",
     "pytest",
     "pytest-cov",

@@ -1,5 +1,9 @@
+import uuid
+
 import pytest
 import sqlalchemy as sa
+from psycopg.errors import ForeignKeyViolation
+from sqlalchemy.exc import IntegrityError
 
 from app import errors as test_module
 from app.db.model import License, Subject
@@ -61,3 +65,26 @@ def test_ensure_uniqueness(db, user_id):
     assert exc_info.value.http_status_code == 409
     assert exc_info.value.error_code == test_module.ApiErrorCode.ENTITY_DUPLICATED
     assert exc_info.value.message == "Custom error"
+
+
+def test_suppress_unique_violation(db, user_id):
+    query = sa.insert(License).values(
+        id=MISSING_ID,
+        name="Test License",
+        description="a license description",
+        label="test label",
+        created_by_id=user_id,
+        updated_by_id=user_id,
+    )
+    db.execute(query)
+    with test_module.suppress_unique_violation(), db.begin_nested():
+        db.execute(query)
+
+    with (
+        pytest.raises(IntegrityError) as exc_info,
+        test_module.suppress_unique_violation(),
+        db.begin_nested(),
+    ):
+        db.execute(query.values(id=uuid.uuid4(), name="Other License", created_by_id=MISSING_ID))
+
+    assert isinstance(exc_info.value.orig, ForeignKeyViolation)

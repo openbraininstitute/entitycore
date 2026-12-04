@@ -3,20 +3,26 @@ import uuid
 import pytest
 
 from app.db.model import Agent, Person, PlatformUser
+from app.queries.utils import get_or_create_user
+from app.schemas.auth import UserProfile
+from app.service import person as person_service
 
 from tests.utils import (
     MISSING_ID,
     MISSING_ID_COMPACT,
     USER_SUB_ID_1,
+    USER_SUB_ID_2,
     add_all_db,
     add_db,
     assert_request,
     check_admin_create_one_without_project,
     check_global_delete_one,
+    count_persons_by_sub_id,
 )
 
 ROUTE = "/person"
 ADMIN_ROUTE = "/admin/person"
+ME_ROUTE = "/person/me"
 
 
 @pytest.fixture
@@ -305,3 +311,97 @@ def test_admin_create_one(db, clients, json_data):
     check_admin_create_one_without_project(
         db=db, clients=clients, admin_route=ADMIN_ROUTE, json_data=json_data
     )
+
+
+def test_me_creates_person_for_new_user(db, client):
+    data = assert_request(client.post, url=ME_ROUTE).json()
+
+    assert data["sub_id"] == USER_SUB_ID_1
+    assert data["pref_label"] == "Regular User With Project Id"
+    assert data["created_by"]["id"] == USER_SUB_ID_1
+    assert db.get(PlatformUser, uuid.UUID(USER_SUB_ID_1)) is not None
+    assert count_persons_by_sub_id(db, uuid.UUID(USER_SUB_ID_1)) == 1
+
+
+def test_me_returns_the_same_person(db, client):
+    first = assert_request(client.post, url=ME_ROUTE).json()
+    second = assert_request(client.post, url=ME_ROUTE).json()
+
+    assert second["id"] == first["id"]
+    assert count_persons_by_sub_id(db, uuid.UUID(USER_SUB_ID_1)) == 1
+
+
+def test_me_creates_person_for_existing_user_without_person(db, client, user_id):
+    assert count_persons_by_sub_id(db, user_id) == 0
+
+    data = assert_request(client.post, url=ME_ROUTE).json()
+
+    assert data["sub_id"] == str(user_id)
+    assert count_persons_by_sub_id(db, user_id) == 1
+
+
+def test_me_returns_existing_linked_person_unchanged(db, client, user_id):
+    person = add_db(
+        db,
+        Person(
+            pref_label="Curated Name",
+            given_name="Curated",
+            family_name="Name",
+            sub_id=user_id,
+            created_by_id=user_id,
+            updated_by_id=user_id,
+        ),
+    )
+
+    data = assert_request(client.post, url=ME_ROUTE).json()
+
+    assert data["id"] == str(person.id)
+    assert data["pref_label"] == "Curated Name"
+    assert count_persons_by_sub_id(db, user_id) == 1
+
+
+def test_me_ignores_unlinked_person_with_the_same_name(db, client, user_id):
+    unlinked = add_db(
+        db,
+        Person(
+            pref_label="Regular User With Project Id",
+            created_by_id=user_id,
+            updated_by_id=user_id,
+        ),
+    )
+
+    data = assert_request(client.post, url=ME_ROUTE).json()
+
+    assert data["id"] != str(unlinked.id)
+    assert data["sub_id"] == str(user_id)
+
+
+def test_me_is_per_user(client_user_1, client_user_2):
+    data_1 = assert_request(client_user_1.post, url=ME_ROUTE).json()
+    data_2 = assert_request(client_user_2.post, url=ME_ROUTE).json()
+
+    assert data_1["id"] != data_2["id"]
+    assert data_1["sub_id"] == USER_SUB_ID_1
+    assert data_2["sub_id"] == USER_SUB_ID_2
+
+
+@pytest.mark.parametrize("missed_lookups", [("get_person",), ("get_user", "get_person")])
+def test_me_returns_person_created_by_a_parallel_request(db, client, monkeypatch, missed_lookups):
+    create_missing_person = person_service.create_missing_person
+
+    def create_after_parallel_request(db, user_profile):
+        get_or_create_user(db, UserProfile(subject=user_profile.subject, name="Parallel"))
+        for name in missed_lookups:
+            monkeypatch.setattr(f"app.queries.utils.{name}", lambda *_args, **_kwargs: None)
+        create_missing_person(db, user_profile)
+
+    monkeypatch.setattr(person_service, "create_missing_person", create_after_parallel_request)
+
+    data = assert_request(client.post, url=ME_ROUTE).json()
+
+    assert data["pref_label"] == "Parallel"
+    assert count_persons_by_sub_id(db, uuid.UUID(USER_SUB_ID_1)) == 1
+
+
+def test_me_requires_login(client_no_auth):
+    assert_request(client_no_auth.post, url=ME_ROUTE, expected_status_code=401)

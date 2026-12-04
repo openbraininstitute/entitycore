@@ -1,22 +1,36 @@
 import uuid
 
 import sqlalchemy as sa
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, raiseload, selectinload
 
 import app.queries.entity
 from app.db.auth import constrain_to_readable_entities_by_project
-from app.db.model import Entity
+from app.db.model import Contribution, Entity
 from app.db.types import EntityType
 from app.db.utils import (
     ENTITY_TYPE_TO_CLASS,
     EntityTypeWithBrainRegion,
 )
 from app.dependencies.common import InBrainRegionDep
-from app.errors import ensure_result
 from app.filters.brain_region import get_family_query
+from app.queries.common import router_read_one
 from app.repository.group import RepositoryGroup
 from app.schemas.auth import UserContext, UserContextWithProjectId
 from app.schemas.entity import EntityCountRead, EntityRead
+
+
+def _load(query: sa.Select) -> sa.Select:
+    return query.options(
+        joinedload(Entity.created_by, innerjoin=True),
+        joinedload(Entity.updated_by, innerjoin=True),
+        selectinload(Entity.assets).raiseload("*"),
+        selectinload(Entity.contributions).options(
+            joinedload(Contribution.agent),
+            joinedload(Contribution.role),
+            raiseload("*"),
+        ),
+        raiseload("*"),
+    )
 
 
 def get_readable_entity(
@@ -135,13 +149,30 @@ def read_one(
     db: Session,
     user_context: UserContext,
 ) -> EntityRead:
-    with ensure_result(f"Entity {id_} not found or forbidden"):
-        query = sa.select(Entity).where(
-            Entity.id == id_,
+    """Return an entity readable by the user, across all their projects.
+
+    Unlike the typed endpoints, this endpoint ignores the project headers: an entity is
+    readable if it's public or belongs to any of the user's projects.
+    """
+    project_ids = user_context.user_project_ids
+
+    def apply_operations(query: sa.Select) -> sa.Select:
+        query = query.where(
             sa.or_(
                 Entity.authorized_public.is_(True),
-                Entity.authorized_project_id.in_(user_context.user_project_ids),
-            ),
+                Entity.authorized_project_id.in_(project_ids),
+            )
         )
-        row = db.execute(query).unique().scalar_one()
-        return EntityRead.model_validate(row)
+        return _load(query)
+
+    # user_context=None disables the header-scoped authorization of router_read_one, which is
+    # applied above instead. Don't pass `expand` until its authorization context supports this
+    # all-projects scope: with user_context=None the expanded entities wouldn't be filtered.
+    return router_read_one(
+        id_=id_,
+        db=db,
+        db_model_class=Entity,
+        user_context=None,
+        response_schema_class=EntityRead,
+        apply_operations=apply_operations,
+    )

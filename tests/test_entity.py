@@ -1,4 +1,4 @@
-from app.db.model import IonChannelModel
+from app.db.model import Contribution, IonChannelModel
 from app.schemas.cell_morphology import CellMorphologyRead
 
 from .utils import (
@@ -31,6 +31,25 @@ def test_get_entity(client, brain_region_id, license_id, subject_id, cell_morpho
     data = assert_request(client.get, url=f"{ROUTE}/{morph['id']}").json()
 
     assert data["type"] == "cell_morphology"
+
+
+def test_get_entity_with_contributions(db, client, morphology_id, person_id, role_id, user_id):
+    add_db(
+        db,
+        Contribution(
+            entity_id=morphology_id,
+            agent_id=person_id,
+            role_id=role_id,
+            created_by_id=user_id,
+            updated_by_id=user_id,
+        ),
+    )
+
+    data = assert_request(client.get, url=f"{ROUTE}/{morphology_id}").json()
+
+    assert len(data["contributions"]) == 1
+    assert data["contributions"][0]["agent"]["id"] == str(person_id)
+    assert data["contributions"][0]["role"]["id"] == str(role_id)
 
 
 def test_get_entity_no_auth(

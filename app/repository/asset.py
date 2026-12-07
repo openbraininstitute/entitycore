@@ -67,6 +67,11 @@ class AssetRepository(BaseRepository):
         self.db.flush()
         return db_asset
 
+    def has_entity_asset_with_label(self, entity_id: uuid.UUID, label: str) -> bool:
+        """Return whether the entity has an asset with the given label."""
+        query = sa.select(sa.exists().where(Asset.entity_id == entity_id, Asset.label == label))
+        return bool(self.db.execute(query).scalar())
+
     def delete_entity_asset(
         self,
         entity_type: EntityType,

@@ -48,6 +48,7 @@ class ApiErrorCode(UpperStrEnum):
     ASSET_NOT_A_DIRECTORY = auto()
     ASSET_NOT_APPENDABLE = auto()
     ASSET_NOT_REPLACEABLE = auto()
+    ASSET_NOT_DELETABLE = auto()
     ASSET_VERSION_MISMATCH = auto()
     ASSET_INVALID_SCHEMA = auto()
     ASSET_INVALID_CONTENT_TYPE = auto()

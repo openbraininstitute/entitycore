@@ -45,6 +45,13 @@ Standard entity routes at `/spike-report-file`, with a filter on `circuit_id`.
 
 The label is the one of the spike file of a `SimulationResult`, as the content is the same.
 
+The entity holds at most one `spike_report` asset, and users can't delete it. A user who uploaded the wrong file deletes the entity and creates a new one; admins can still delete the asset. This keeps the file and its metadata consistent, and the same entity always replays the same spikes. Two optional fields of `LabelRequirements` express these rules, so other labels can opt in:
+
+| Field | Default | Effect |
+|---|---|---|
+| `is_unique` | `False` | A second asset with the label on the same entity gets 409 `ASSET_DUPLICATED`. The upload locks the entity row, so two concurrent uploads can't both pass. |
+| `is_deletable` | `True` | With `False`, the user route answers 409 `ASSET_NOT_DELETABLE`. The admin route and the deletion of the entity still remove the asset. |
+
 ## Alternatives considered
 
 - **`GenericDataset`.** No circuit to filter on, not meant as workflow input, and a directory asset leaves the file to replay ambiguous.
@@ -54,13 +61,10 @@ The label is the one of the spike file of a `SimulationResult`, as the content i
 ## Consequences
 
 - New table `spike_report_file` and a new `entitytype` value. No change to existing tables.
-- The file and its metadata are only consistent if the asset isn't replaced. Assets are immutable, but a user who may delete the asset can upload a different file under the same entity.
+- Users can't fix a wrong upload in place: they delete the entity and register the file again.
+- The metadata is only as correct as what the client sends. Clients should compute it from the file, as the entitysdk helper does.
 
 ## Follow-ups
 
 - entitysdk: `SpikeReportFile` model, and a helper that reads a spike file, creates the entity with its metadata and uploads the file.
 - obi-one: a stimulus block that replays the spikes of a `SpikeReportFile`.
-
-## Open questions
-
-- Should an entity accept only one `spike_report` asset, and should that asset be protected from deletion once uploaded? Neither is enforced for any label today.

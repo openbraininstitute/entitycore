@@ -314,3 +314,39 @@ def test_create_one_with_private_circuit_of_other_project(
     )
     response = client.post(ROUTE, json=json_data | {"circuit_id": str(other_circuit.id)})
     assert response.status_code == 403
+
+
+def _upload_spike_report(client, entity_id, filename="spikes.h5", expected_status=201):
+    return upload_entity_asset(
+        client,
+        entity_type=EntityType.spike_report_file,
+        entity_id=entity_id,
+        files={"file": (filename, b"spikes", "application/x-hdf5")},
+        label=AssetLabel.spike_report,
+        expected_status=expected_status,
+    )
+
+
+def test_upload_second_spike_report(client, model):
+    _upload_spike_report(client, model.id)
+    response = _upload_spike_report(client, model.id, filename="other.h5", expected_status=409)
+    assert response.json()["error_code"] == "ASSET_DUPLICATED"
+
+
+def test_user_cannot_delete_spike_report(client, model):
+    asset_id = _upload_spike_report(client, model.id).json()["id"]
+    response = client.delete(f"{ROUTE}/{model.id}/assets/{asset_id}")
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "ASSET_NOT_DELETABLE"
+
+
+def test_admin_can_delete_spike_report(client, client_admin, model):
+    asset_id = _upload_spike_report(client, model.id).json()["id"]
+    assert_request(client_admin.delete, url=f"{ADMIN_ROUTE}/{model.id}/assets/{asset_id}")
+    _upload_spike_report(client, model.id, filename="other.h5")
+
+
+def test_user_can_delete_entity_with_spike_report(client, model):
+    _upload_spike_report(client, model.id)
+    assert_request(client.delete, url=f"{ROUTE}/{model.id}")
+    assert_request(client.get, url=f"{ROUTE}/{model.id}", expected_status_code=404)

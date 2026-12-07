@@ -247,6 +247,7 @@ def create_entity_asset_unverified(  # ruff:ignore[too-many-arguments]
             asset_create,
             allowed_asset_labels_for(entity),
         )
+    _raise_on_unique_label_taken(repos, entity, asset_create.label)
     with ensure_uniqueness(
         f"Asset with path {asset_create.path!r} and "
         f"full_path {asset_create.full_path!r} already exists",
@@ -256,6 +257,20 @@ def create_entity_asset_unverified(  # ruff:ignore[too-many-arguments]
             entity_id=entity.id,
             asset=asset_create,
             status=status,
+        )
+
+
+def _raise_on_unique_label_taken(repos: RepositoryGroup, entity: Entity, label: AssetLabel) -> None:
+    requirements = (allowed_asset_labels_for(entity) or {}).get(label, [])
+    if not any(r.is_unique for r in requirements):
+        return
+    # Lock the entity, so that two concurrent uploads can't both pass the check.
+    repos.db.execute(sa.select(Entity.id).where(Entity.id == entity.id).with_for_update())
+    if repos.asset.has_entity_asset_with_label(entity.id, label):
+        raise ApiError(
+            message=f"The entity already has an asset with label {label}",
+            error_code=ApiErrorCode.ASSET_DUPLICATED,
+            http_status_code=HTTPStatus.CONFLICT,
         )
 
 
@@ -550,6 +565,15 @@ def delete_entity_asset(
             http_status_code=HTTPStatus.FORBIDDEN,
         )
 
+    with ensure_result(f"Asset {asset_id} not found", error_code=ApiErrorCode.ASSET_NOT_FOUND):
+        label = repos.asset.get_entity_asset(entity_type, entity_id, asset_id).label
+    requirements = (allowed_asset_labels_for(entity) or {}).get(label, [])
+    if not all(r.is_deletable for r in requirements):
+        raise ApiError(
+            message=f"Assets with label {label} can't be deleted, delete the entity instead",
+            error_code=ApiErrorCode.ASSET_NOT_DELETABLE,
+            http_status_code=HTTPStatus.CONFLICT,
+        )
     with ensure_result(f"Asset {asset_id} not found", error_code=ApiErrorCode.ASSET_NOT_FOUND):
         asset = delete_asset_unverified(repos, entity_type, entity_id, asset_id)
     return AssetRead.model_validate(asset)

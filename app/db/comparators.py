@@ -72,7 +72,7 @@ class ValidationOutcomeComparator(Comparator[ValidationOutcome]):
                 return ~self._exists(failed_only=False)
             case ValidationOutcome.failed:
                 return self._exists(failed_only=True)
-            case ValidationOutcome.passed:
+            case ValidationOutcome.passed:  # pragma: no branch
                 return sa.and_(self._exists(failed_only=False), ~self._exists(failed_only=True))
 
     def __eq__(self, other: object) -> sa.ColumnElement[bool]:

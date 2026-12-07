@@ -1,10 +1,13 @@
 import uuid
+from http import HTTPStatus
 from typing import Annotated
 
 import sqlalchemy as sa
 from sqlalchemy.orm import joinedload, raiseload, selectinload
 
-from app.db.model import Contribution, Subject, ValidationResult
+from app.db.auth import constrain_to_readable_entities_by_project
+from app.db.model import Contribution, Entity, Subject, ValidationResult
+from app.db.utils import VALIDATABLE_ENTITY_TYPES
 from app.dependencies.admin_create import AdminCreateDep
 from app.dependencies.auth import (
     AdminContextDep,
@@ -20,6 +23,7 @@ from app.dependencies.common import (
 )
 from app.dependencies.db import SessionDep
 from app.dependencies.filter import FilterDep
+from app.errors import ApiError, ApiErrorCode
 from app.filters.validation_result import ValidationResultFilter
 from app.queries.common import (
     router_create_one,
@@ -41,6 +45,33 @@ from app.schemas.validation import (
 )
 
 ExpandDep = Annotated[ExpandPaths, expand_query(ValidationResultRead, ValidationResult)]
+
+
+def _check_validated_entity_type(
+    db: SessionDep,
+    validated_entity_id: uuid.UUID | None,
+    *,
+    project_id: uuid.UUID | None,
+    check_authorized_project: bool,
+) -> None:
+    """Raise an error if the validated entity cannot be referenced by validation results.
+
+    Entities that don't exist, or that the user cannot read, are ignored here, so that they are
+    reported by the foreign key and authorization checks done when writing.
+    """
+    if validated_entity_id is None:
+        return
+    query = sa.select(Entity.type).where(Entity.id == validated_entity_id)
+    if check_authorized_project:
+        query = constrain_to_readable_entities_by_project(query=query, project_id=project_id)
+    entity_type = db.execute(query).scalar_one_or_none()
+    if entity_type is not None and entity_type not in VALIDATABLE_ENTITY_TYPES:
+        allowed = ", ".join(VALIDATABLE_ENTITY_TYPES)
+        raise ApiError(
+            message=f"Validation results cannot reference {entity_type}, only: {allowed}",
+            error_code=ApiErrorCode.INVALID_REQUEST,
+            http_status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+        )
 
 
 def _load(query: sa.Select):
@@ -96,7 +127,14 @@ def _create_one(
     json_model: ValidationResultCreate,
     db: SessionDep,
     expand: ExpandPaths,
+    check_authorized_project: bool,
 ) -> ValidationResultRead:
+    _check_validated_entity_type(
+        db,
+        json_model.validated_entity_id,
+        project_id=user_context.project_id,
+        check_authorized_project=check_authorized_project,
+    )
     return router_create_one(
         db=db,
         user_context=user_context,
@@ -114,7 +152,13 @@ def create_one(
     db: SessionDep,
     expand: ExpandDep = frozenset(),
 ) -> ValidationResultRead:
-    return _create_one(user_context=user_context, json_model=json_model, db=db, expand=expand)
+    return _create_one(
+        user_context=user_context,
+        json_model=json_model,
+        db=db,
+        expand=expand,
+        check_authorized_project=True,
+    )
 
 
 def admin_create_one(
@@ -123,7 +167,13 @@ def admin_create_one(
     db: SessionDep,
     expand: ExpandDep = frozenset(),
 ) -> ValidationResultRead:
-    return _create_one(user_context=user_context, json_model=json_model, db=db, expand=expand)
+    return _create_one(
+        user_context=user_context,
+        json_model=json_model,
+        db=db,
+        expand=expand,
+        check_authorized_project=False,
+    )
 
 
 def update_one(
@@ -133,6 +183,12 @@ def update_one(
     json_model: ValidationResultUserUpdate,  # pyright: ignore [reportInvalidTypeForm]
     expand: ExpandDep = frozenset(),
 ) -> ValidationResultRead:
+    _check_validated_entity_type(
+        db,
+        json_model.validated_entity_id,
+        project_id=user_context.project_id,
+        check_authorized_project=True,
+    )
     return router_update_one(
         id_=id_,
         db=db,
@@ -153,6 +209,12 @@ def admin_update_one(
     json_model: ValidationResultAdminUpdate,  # pyright: ignore [reportInvalidTypeForm]
     expand: ExpandDep = frozenset(),
 ) -> ValidationResultRead:
+    _check_validated_entity_type(
+        db,
+        json_model.validated_entity_id,
+        project_id=user_context.project_id,
+        check_authorized_project=False,
+    )
     return router_update_one(
         id_=id_,
         db=db,

@@ -10,6 +10,7 @@ from app.db.model import (
     EModel,
     IonChannelModel,
     Subject,
+    ValidationResult,
 )
 from app.dependencies.admin_create import AdminCreateDep
 from app.dependencies.auth import (
@@ -73,6 +74,7 @@ def _load(select: sa.Select[EModel]):
         ),
         joinedload(EModel.created_by),
         joinedload(EModel.updated_by),
+        selectinload(EModel.validation_results).load_only(ValidationResult.passed),
         raiseload("*"),
     )
 

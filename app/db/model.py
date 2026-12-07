@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timedelta
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
@@ -33,6 +33,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy.types import TypeEngine
 
+from app.db.comparators import ValidationOutcomeComparator
 from app.db.types import (
     BIGINT,
     JSON_DICT,
@@ -81,6 +82,7 @@ from app.db.types import (
     TaskActivityType,
     TaskConfigType,
     TaskResultType,
+    ValidationOutcome,
     ValidationStatus,
 )
 from app.schemas.publication import Author
@@ -611,6 +613,54 @@ class Annotation(LegacyMixin, Identifiable):
     annotation_body: Mapped[AnnotationBody] = relationship("AnnotationBody", uselist=False)
 
 
+class ValidatableEntityMixin:
+    """Mixin for the entities that can be validated, i.e. referenced by `ValidationResult`.
+
+    Validation results can be created only for the entities with this mixin.
+    """
+
+    @declared_attr
+    @classmethod
+    def validation_results(cls) -> Mapped[list[ValidationResult]]:
+        if not issubclass(cls, Entity):
+            msg = f"{cls} should be an Entity"
+            raise TypeError(msg)
+
+        return relationship(
+            "ValidationResult",
+            primaryjoin=lambda: cls.id == ValidationResult.validated_entity_id,
+            foreign_keys=lambda: [ValidationResult.validated_entity_id],
+            viewonly=True,
+        )
+
+    @hybrid_property
+    def validation_outcome(self) -> ValidationOutcome:
+        """Outcome of the validation, derived from the validation results of the entity.
+
+        - `not_validated`: the entity has no validation results.
+        - `failed`: at least one validation result has `passed=False`.
+        - `passed`: the entity has validation results, and all of them have `passed=True`.
+
+        On instances, it requires `validation_results` to be loaded. In queries, it can be
+        filtered with `==`, `!=`, `in_` and `not_in`, without loading the validation results,
+        e.g. `MEModel.validation_outcome == ValidationOutcome.failed`.
+        """
+        if not self.validation_results:
+            return ValidationOutcome.not_validated
+        if all(result.passed for result in self.validation_results):
+            return ValidationOutcome.passed
+        return ValidationOutcome.failed
+
+    @validation_outcome.inplace.comparator
+    @classmethod
+    def _validation_outcome_comparator(cls) -> ValidationOutcomeComparator:
+        return ValidationOutcomeComparator(
+            cast("type[Entity]", cls).id,
+            validated_entity_id=ValidationResult.validated_entity_id,
+            passed=ValidationResult.passed,
+        )
+
+
 class Entity(LegacyMixin, Identifiable):
     __tablename__ = "entity"
 
@@ -833,7 +883,13 @@ class Contribution(Identifiable):
 
 
 class EModel(
-    MTypesMixin, ETypesMixin, SpeciesMixin, LocationMixin, NameDescriptionVectorMixin, Entity
+    ValidatableEntityMixin,
+    MTypesMixin,
+    ETypesMixin,
+    SpeciesMixin,
+    LocationMixin,
+    NameDescriptionVectorMixin,
+    Entity,
 ):
     __tablename__ = EntityType.emodel.value
     id: Mapped[uuid.UUID] = mapped_column(ForeignKey("entity.id"), primary_key=True)
@@ -866,7 +922,13 @@ class EModel(
 
 
 class MEModel(
-    MTypesMixin, ETypesMixin, SpeciesMixin, LocationMixin, NameDescriptionVectorMixin, Entity
+    ValidatableEntityMixin,
+    MTypesMixin,
+    ETypesMixin,
+    SpeciesMixin,
+    LocationMixin,
+    NameDescriptionVectorMixin,
+    Entity,
 ):
     __tablename__ = EntityType.memodel.value
     id: Mapped[uuid.UUID] = mapped_column(ForeignKey("entity.id"), primary_key=True)
@@ -1214,6 +1276,7 @@ class IonChannel(NameDescriptionVectorMixin, Identifiable):
 
 
 class IonChannelRecording(
+    ValidatableEntityMixin,
     ElectricalRecording,
 ):
     __tablename__ = EntityType.ion_channel_recording.value

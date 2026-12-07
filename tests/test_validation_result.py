@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.db.model import ValidationResult
 
 from .utils import (
+    PROJECT_ID,
     USER_SUB_ID_1,
     assert_request,
     check_admin_create_one,
@@ -20,10 +21,10 @@ ADMIN_ROUTE = "/admin/validation-result"
 
 
 @pytest.fixture
-def json_data(morphology_id):
+def json_data(emodel_id):
     return {
         "passed": True,
-        "validated_entity_id": str(morphology_id),
+        "validated_entity_id": str(emodel_id),
         "name": "test_validation_result",
         "description": "Step at 130% of rheobase.",
         "authorized_public": False,
@@ -31,10 +32,10 @@ def json_data(morphology_id):
 
 
 @pytest.fixture
-def public_json_data(public_morphology_id):
+def public_json_data(public_emodel_id):
     return {
         "passed": True,
-        "validated_entity_id": str(public_morphology_id),
+        "validated_entity_id": str(public_emodel_id),
         "name": "test_validation_result",
         "description": "Step at 130% of rheobase.",
         "authorized_public": True,
@@ -199,7 +200,7 @@ def test_missing(client):
     assert response.status_code == 422
 
 
-def test_filtering__one_entry(client, validation_result_id, morphology_id):
+def test_filtering__one_entry(client, validation_result_id, emodel_id):
     # no results expected for unrelated id
     data = assert_request(
         client.get,
@@ -212,25 +213,25 @@ def test_filtering__one_entry(client, validation_result_id, morphology_id):
     data = assert_request(
         client.get,
         url=ROUTE,
-        params={"validated_entity_id": str(morphology_id)},
+        params={"validated_entity_id": str(emodel_id)},
     ).json()["data"]
 
     assert len(data) == 1
-    assert data[0]["validated_entity_id"] == str(morphology_id)
+    assert data[0]["validated_entity_id"] == str(emodel_id)
 
 
 @pytest.fixture
-def models(create, morphology_id, emodel_id):
+def models(create, ion_channel_recording_id_minimal, emodel_id):
     return [
         create(
             name="m1",
             passed=True,
-            validated_entity_id=str(morphology_id),
+            validated_entity_id=str(ion_channel_recording_id_minimal),
         ),
         create(
             name="m2",
             passed=False,
-            validated_entity_id=str(morphology_id),
+            validated_entity_id=str(ion_channel_recording_id_minimal),
         ),
         create(
             name="e1",
@@ -245,11 +246,11 @@ def models(create, morphology_id, emodel_id):
     ]
 
 
-def test_filtering__many_entries(client, models, morphology_id, emodel_id):
+def test_filtering__many_entries(client, models, ion_channel_recording_id_minimal, emodel_id):
     data = assert_request(
         client.get,
         url=ROUTE,
-        params={"validated_entity_id": str(morphology_id)},
+        params={"validated_entity_id": str(ion_channel_recording_id_minimal)},
     ).json()["data"]
 
     assert len(data) == 2
@@ -313,3 +314,54 @@ def test_sorting__by_name(client):
 def test_sorting__invalid_field(client):
     response = client.get(ROUTE, params={"order_by": "passed"})
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("route", [ROUTE, ADMIN_ROUTE])
+def test_create_one__entity_type_not_validatable(
+    clients,
+    json_data,
+    morphology_id,
+    route,
+    mock_virtual_lab_api,
+):
+    client = clients.admin if route == ADMIN_ROUTE else clients.user_1
+    payload = json_data | {"validated_entity_id": str(morphology_id)}
+    if route == ADMIN_ROUTE:
+        mock_virtual_lab_api()
+        payload |= {"authorized_project_id": PROJECT_ID}
+    response = assert_request(client.post, url=route, json=payload, expected_status_code=422)
+    assert response.json()["error_code"] == "INVALID_REQUEST"
+    assert "cell_morphology" in response.json()["message"]
+
+
+@pytest.mark.parametrize("route", [ROUTE, ADMIN_ROUTE])
+def test_update_one__entity_type_not_validatable(
+    clients, validation_result_id, morphology_id, route
+):
+    client = clients.admin if route == ADMIN_ROUTE else clients.user_1
+    response = assert_request(
+        client.patch,
+        url=f"{route}/{validation_result_id}",
+        json={"validated_entity_id": str(morphology_id)},
+        expected_status_code=422,
+    )
+    assert response.json()["error_code"] == "INVALID_REQUEST"
+
+
+def test_create_one__validatable_entity_types(
+    client, json_data, emodel_id, memodel_id, ion_channel_recording_id_minimal
+):
+    for entity_id in (emodel_id, memodel_id, ion_channel_recording_id_minimal):
+        data = assert_request(
+            client.post, url=ROUTE, json=json_data | {"validated_entity_id": str(entity_id)}
+        ).json()
+        assert data["validated_entity_id"] == str(entity_id)
+
+
+def test_create_one__unreadable_entity_not_checked_for_type(clients, json_data, morphology_id):
+    # the type of an entity that the user cannot read is not disclosed by the type check
+    response = clients.user_2.post(
+        ROUTE, json=json_data | {"validated_entity_id": str(morphology_id)}
+    )
+    assert response.status_code == 403
+    assert "not public or not owned by the user" in response.json()["message"]

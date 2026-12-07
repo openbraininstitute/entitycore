@@ -1,7 +1,8 @@
 import uuid
 
+from app.db.types import ValidationOutcome
 from app.schemas.activity import ActivityCreate, ActivityRead, ActivityUpdate
-from app.schemas.base import AuthorizedProjectIdMixin, NameDescriptionMixin
+from app.schemas.base import AuthorizedProjectIdMixin, NameDescriptionMixin, Schema
 from app.schemas.entity import EntityCreate, EntityRead
 from app.schemas.utils import make_update_schema
 
@@ -57,3 +58,12 @@ ValidationAdminUpdate = make_update_schema(
     "ValidationAdminUpdate",
     excluded_fields=set(),
 )  # pyright : ignore [reportInvalidTypeForm]
+
+
+class ValidationOutcomeReadMixin(Schema):
+    """Validation outcome of the entities with `ValidatableEntityMixin`.
+
+    The services must load `validation_results`, e.g. with `selectinload(...).load_only(...)`.
+    """
+
+    validation_outcome: ValidationOutcome

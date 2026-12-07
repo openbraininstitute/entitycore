@@ -4,7 +4,7 @@ from typing import Annotated
 import sqlalchemy as sa
 from sqlalchemy.orm import joinedload, raiseload, selectinload
 
-from app.db.model import IonChannelModelingCampaign
+from app.db.model import IonChannelModelingCampaign, IonChannelRecording, ValidationResult
 from app.dependencies.admin_create import AdminCreateDep
 from app.dependencies.auth import (
     AdminContextDep,
@@ -52,7 +52,9 @@ def _load(query: sa.Select):
         selectinload(IonChannelModelingCampaign.assets),
         selectinload(IonChannelModelingCampaign.contributions),
         selectinload(IonChannelModelingCampaign.ion_channel_modeling_configs),
-        selectinload(IonChannelModelingCampaign.input_recordings),
+        selectinload(IonChannelModelingCampaign.input_recordings)
+        .selectinload(IonChannelRecording.validation_results)
+        .load_only(ValidationResult.passed),
         raiseload("*"),
     )
 

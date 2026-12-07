@@ -849,7 +849,7 @@ def mtype_class_id(db, user_id):
 
 
 @pytest.fixture
-def validation_result_id(client, morphology_id, user_id):
+def validation_result_id(client, emodel_id, user_id):
     return assert_request(
         client.post,
         url="/validation-result",
@@ -857,7 +857,7 @@ def validation_result_id(client, morphology_id, user_id):
             "name": "test_validation_result",
             "description": "Step at 130% of rheobase.",
             "passed": True,
-            "validated_entity_id": str(morphology_id),
+            "validated_entity_id": str(emodel_id),
             "authorized_public": False,
             "created_by_id": str(user_id),
             "updated_by_id": str(user_id),

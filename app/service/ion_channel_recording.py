@@ -8,6 +8,7 @@ from app.db.model import (
     Contribution,
     IonChannelRecording,
     Subject,
+    ValidationResult,
 )
 from app.dependencies.admin_create import AdminCreateDep
 from app.dependencies.auth import (
@@ -65,6 +66,7 @@ def _load(query: sa.Select):
             joinedload(Contribution.role),
         ),
         selectinload(IonChannelRecording.ion_channel),
+        selectinload(IonChannelRecording.validation_results).load_only(ValidationResult.passed),
         raiseload("*"),
     )
 

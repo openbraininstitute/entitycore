@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db.auth import select_unauthorized_entities
 from app.db.model import Identifiable, Person, PlatformUser
+from app.errors import suppress_unique_violation
 from app.queries.types import NestedRelationships
 from app.schemas.auth import UserContext, UserProfile
 
@@ -39,7 +40,27 @@ def get_or_create_user(db: Session, user_profile: UserProfile) -> PlatformUser:
     db.add(db_user)
     db.flush()
 
-    person = Person(
+    db.add(_new_person(user_profile))
+    db.flush()
+
+    return db_user
+
+
+def create_missing_person(db: Session, user_profile: UserProfile) -> None:
+    """Create the PlatformUser and the Person linked to it, if they are missing.
+
+    If a parallel request creates them first, the insert breaks a unique constraint:
+    the savepoint is rolled back and the rows of the other request are kept.
+    """
+    with suppress_unique_violation(), db.begin_nested():
+        get_or_create_user(db, user_profile)
+        if not get_person(db, sub_id=user_profile.subject):
+            db.add(_new_person(user_profile))
+            db.flush()
+
+
+def _new_person(user_profile: UserProfile) -> Person:
+    return Person(
         pref_label=user_profile.name,
         given_name=user_profile.given_name,
         family_name=user_profile.family_name,
@@ -47,14 +68,15 @@ def get_or_create_user(db: Session, user_profile: UserProfile) -> PlatformUser:
         created_by_id=user_profile.subject,
         updated_by_id=user_profile.subject,
     )
-    db.add(person)
-    db.flush()
-
-    return db_user
 
 
 def get_user(db: Session, subject_id: uuid.UUID) -> PlatformUser | None:
     query = sa.select(PlatformUser).where(PlatformUser.id == subject_id)
+    return db.execute(query).scalars().one_or_none()
+
+
+def get_person(db: Session, sub_id: uuid.UUID) -> Person | None:
+    query = sa.select(Person).where(Person.sub_id == sub_id)
     return db.execute(query).scalars().one_or_none()
 
 

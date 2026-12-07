@@ -7,8 +7,10 @@ import sqlalchemy as sa
 from app.db import model, utils as test_module
 from app.db.model import Person, PlatformUser
 from app.db.types import EntityType
-from app.queries.utils import get_or_create_user, get_user
+from app.queries.utils import create_missing_person, get_or_create_user, get_user
 from app.schemas.auth import UserProfile
+
+from tests.utils import count_persons_by_sub_id
 
 
 @pytest.mark.parametrize(
@@ -92,10 +94,17 @@ def test_get_or_create_user__idempotent(db):
     assert count == 1
 
     # Only one Person was created
-    person_count = db.execute(
-        sa.select(sa.func.count()).select_from(Person).where(Person.sub_id == sub)
-    ).scalar()
-    assert person_count == 1
+    assert count_persons_by_sub_id(db, sub) == 1
+
+
+def test_create_missing_person__created_in_parallel(db, monkeypatch):
+    sub = uuid.uuid4()
+    get_or_create_user(db, _profile(sub))
+    monkeypatch.setattr("app.queries.utils.get_person", lambda *_args, **_kwargs: None)
+
+    create_missing_person(db, _profile(sub))
+
+    assert count_persons_by_sub_id(db, sub) == 1
 
 
 def test_get_user__found(db):

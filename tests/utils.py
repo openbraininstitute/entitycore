@@ -1074,6 +1074,11 @@ def count_db_class(db, db_class):
     return db.execute(sa.select(sa.func.count()).select_from(db_class)).scalar()
 
 
+def count_persons_by_sub_id(db, sub_id):
+    query = sa.select(sa.func.count()).select_from(Person).where(Person.sub_id == sub_id)
+    return db.execute(query).scalar_one()
+
+
 def check_db_counts(db, expected):
     fails = []
     for db_cls, expected_count in expected.items():

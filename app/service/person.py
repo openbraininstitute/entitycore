@@ -17,6 +17,7 @@ from app.queries.common import (
     router_update_one,
 )
 from app.queries.factory import query_params_factory
+from app.queries.utils import create_missing_person
 from app.schemas.agent import PersonAdminUpdate, PersonCreate, PersonRead
 from app.schemas.routers import DeleteResponse
 from app.schemas.types import ListResponse
@@ -100,6 +101,15 @@ def create_one(person: PersonCreate, db: SessionDep, user_context: UserContextDe
         user_context=user_context,
         apply_operations=_load,
     )
+
+
+def get_or_create_own(db: SessionDep, user_context: UserContextDep) -> PersonRead:
+    """Return the Person linked to the authenticated user, and create it if missing."""
+    query = _load(sa.select(Person).where(Person.sub_id == user_context.profile.subject))
+    if not (person := db.execute(query).scalar_one_or_none()):
+        create_missing_person(db, user_context.profile)
+        person = db.execute(query).scalar_one()
+    return PersonRead.model_validate(person)
 
 
 def admin_create_one(

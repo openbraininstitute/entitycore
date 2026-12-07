@@ -18,6 +18,9 @@ These have CRUD-able patterns:
     POST /experimental-bouton-density/ to create
     PATCH /experimental-bouton-density/ to update
 
+`POST /person/me` returns the `Person` linked to the authenticated user (`sub_id`), and creates it from the user's login names if it is missing.
+It needs no request body and no project.
+
 API reserved for the service admin group (see [Authorization](#Authorization)) will be prefixed by /admin/ .
 
 # List views

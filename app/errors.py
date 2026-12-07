@@ -127,6 +127,16 @@ def ensure_uniqueness(
 
 
 @contextmanager
+def suppress_unique_violation() -> Generator[None]:
+    """Context manager that ignores a UniqueViolation and re-raises any other IntegrityError."""
+    try:
+        yield
+    except IntegrityError as err:
+        if not isinstance(err.orig, UniqueViolation):
+            raise
+
+
+@contextmanager
 def ensure_foreign_keys_integrity(
     error_message: str, error_code: ApiErrorCode = ApiErrorCode.INVALID_REQUEST
 ) -> Generator[None]:

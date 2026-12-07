@@ -106,9 +106,9 @@ def create_one(person: PersonCreate, db: SessionDep, user_context: UserContextDe
 def get_or_create_own(db: SessionDep, user_context: UserContextDep) -> PersonRead:
     """Return the Person linked to the authenticated user, and create it if missing."""
     query = _load(sa.select(Person).where(Person.sub_id == user_context.profile.subject))
-    if not (person := db.execute(query).unique().scalar_one_or_none()):
+    if not (person := db.execute(query).scalar_one_or_none()):
         create_missing_person(db, user_context.profile)
-        person = db.execute(query).unique().scalar_one()
+        person = db.execute(query).scalar_one()
     return PersonRead.model_validate(person)
 
 

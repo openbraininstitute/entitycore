@@ -2533,6 +2533,35 @@ class SimulatableExtracellularRecordingArray(Entity, NameDescriptionVectorMixin)
     __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]
 
 
+class SpikeReportFile(Entity, NameDescriptionVectorMixin):
+    """SONATA spike file of a circuit, e.g. to replay its spikes in a simulation.
+
+    Attributes:
+        id (uuid.UUID): Primary key, referencing the entity ID.
+        circuit_id (uuid.UUID): Circuit whose node populations the spikes belong to.
+        node_population_names (list[str]): Node populations with spikes in the file.
+        t_start (float): Time of the first spike, in ms.
+        t_end (float): Time of the last spike, in ms.
+        number_spikes (int): Number of spikes in the file, over all populations.
+
+    Assets:
+        - an HDF5 file with label `spike_report`, in the SONATA spike file format.
+    """
+
+    __tablename__ = EntityType.spike_report_file.value
+
+    id: Mapped[uuid.UUID] = mapped_column(ForeignKey("entity.id"), primary_key=True)
+    circuit_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{EntityType.circuit}.id"), index=True
+    )
+    node_population_names: Mapped[STRING_LIST]
+    t_start: Mapped[float]
+    t_end: Mapped[float]
+    number_spikes: Mapped[int] = mapped_column(BigInteger)
+
+    __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]
+
+
 class ResearchLog(Entity, NameDescriptionVectorMixin):
     """Represents the logbook of a research session, e.g. produced by an agent in a sandbox.
 

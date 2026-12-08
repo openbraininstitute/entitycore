@@ -1,12 +1,11 @@
 import uuid
-from typing import Annotated, Self
+from typing import Annotated, Self, TypedDict
 
 from pydantic import Field, NonNegativeInt, model_validator
 
 from app.schemas.base import (
     AuthorizedProjectIdMixin,
     NameDescriptionMixin,
-    Schema,
 )
 from app.schemas.entity import EntityCreate, EntityRead, NestedEntityRead
 from app.schemas.utils import make_update_schema
@@ -22,17 +21,12 @@ FILE_METADATA_FIELDS = {
 }
 
 
-class NodePopulationSpikes(Schema):
+class NodePopulationSpikes(TypedDict):
+    """The spikes of one node population of a spike report file."""
+
     name: Annotated[str, Field(min_length=1)]
     number_spikes: NonNegativeInt
     number_spiking_nodes: NonNegativeInt
-
-    @model_validator(mode="after")
-    def check_counts(self) -> Self:
-        if self.number_spiking_nodes > self.number_spikes:
-            msg = "number_spiking_nodes must not be greater than number_spikes"
-            raise ValueError(msg)
-        return self
 
 
 class SpikeReportFileBaseMixin(NameDescriptionMixin):
@@ -49,11 +43,14 @@ class SpikeReportFileCreate(SpikeReportFileBaseMixin, EntityCreate):
         if self.t_end < self.t_start:
             msg = "t_end must not be smaller than t_start"
             raise ValueError(msg)
-        names = [population.name for population in self.node_populations]
+        names = [population["name"] for population in self.node_populations]
         if len(set(names)) != len(names):
             msg = "node_populations must not repeat a name"
             raise ValueError(msg)
-        if sum(population.number_spikes for population in self.node_populations) != (
+        if any(p["number_spiking_nodes"] > p["number_spikes"] for p in self.node_populations):
+            msg = "number_spiking_nodes must not be greater than number_spikes"
+            raise ValueError(msg)
+        if sum(population["number_spikes"] for population in self.node_populations) != (
             self.number_spikes
         ):
             msg = "number_spikes must be the sum of the number_spikes of the node_populations"

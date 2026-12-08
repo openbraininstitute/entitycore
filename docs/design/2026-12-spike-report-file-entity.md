@@ -23,7 +23,7 @@ class SpikeReportFile(Entity, NameDescriptionVectorMixin):
     __tablename__ = EntityType.spike_report_file.value
     id: Mapped[uuid.UUID] = mapped_column(ForeignKey("entity.id"), primary_key=True)
     circuit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("circuit.id"), index=True)
-    node_populations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    node_populations: Mapped[list[NodePopulationSpikes]] = mapped_column(JSONB)
     t_start: Mapped[float]       # first spike, ms
     t_end: Mapped[float]         # last spike, ms
     number_spikes: Mapped[int] = mapped_column(BigInteger)  # total, all populations

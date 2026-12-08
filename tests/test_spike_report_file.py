@@ -315,31 +315,46 @@ def test_create_one_large_number_spikes(client, json_data):
     assert data.json()["number_spikes"] == number_spikes
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"circuit_id": "00000000-0000-0000-0000-000000000000"},
-        {"node_populations": [{"name": "other", "number_spikes": 1, "number_spiking_nodes": 1}]},
-        {"t_start": 0.0},
-        {"t_end": 2000.0},
-        {"number_spikes": 1},
-    ],
-)
-def test_user_cannot_update_file_metadata(client, model, payload):
+def test_user_cannot_update_circuit(client, model):
+    payload = {"circuit_id": "00000000-0000-0000-0000-000000000000"}
     response = client.patch(f"{ROUTE}/{model.id}", json=payload)
     assert response.status_code == 422
 
 
-def test_admin_can_update_file_metadata(client_admin, model):
+@pytest.mark.parametrize("client_name", ["client", "client_admin"])
+def test_update_metadata(request, model, client_name):
+    client = request.getfixturevalue(client_name)
+    route = ROUTE if client_name == "client" else ADMIN_ROUTE
     payload = {
         "node_populations": [{"name": "other", "number_spikes": 1, "number_spiking_nodes": 1}],
         "t_end": 2000.0,
         "number_spikes": 1,
     }
-    data = assert_request(client_admin.patch, url=f"{ADMIN_ROUTE}/{model.id}", json=payload).json()
+    data = assert_request(client.patch, url=f"{route}/{model.id}", json=payload).json()
     assert data["node_populations"] == payload["node_populations"]
     assert data["t_end"] == payload["t_end"]
     assert data["number_spikes"] == payload["number_spikes"]
+
+
+@pytest.mark.parametrize("client_name", ["client", "client_admin"])
+@pytest.mark.parametrize(
+    ("payload", "detail"),
+    [
+        ({"t_start": 5000.0}, "t_end must not be smaller than t_start"),
+        ({"number_spikes": 1}, "must be the sum"),
+        ({"number_spikes": -1}, "greater than or equal to 0"),
+        ({"node_populations": []}, "at least 1 item"),
+    ],
+)
+def test_update_metadata_invalid(request, model, json_data, client_name, payload, detail):
+    client = request.getfixturevalue(client_name)
+    route = ROUTE if client_name == "client" else ADMIN_ROUTE
+    response = client.patch(f"{route}/{model.id}", json=payload)
+    assert response.status_code == 422
+    assert detail in response.text
+    data = assert_request(client.get, url=f"{route}/{model.id}").json()
+    assert data["t_start"] == json_data["t_start"]
+    assert data["number_spikes"] == json_data["number_spikes"]
 
 
 def test_create_one_with_private_circuit_of_other_project(
@@ -378,16 +393,9 @@ def test_upload_second_spike_report(client, model):
     assert response.json()["error_code"] == "ASSET_DUPLICATED"
 
 
-def test_user_cannot_delete_spike_report(client, model):
+def test_user_can_replace_spike_report(client, model):
     asset_id = _upload_spike_report(client, model.id).json()["id"]
-    response = client.delete(f"{ROUTE}/{model.id}/assets/{asset_id}")
-    assert response.status_code == 409
-    assert response.json()["error_code"] == "ASSET_NOT_DELETABLE"
-
-
-def test_admin_can_delete_spike_report(client, client_admin, model):
-    asset_id = _upload_spike_report(client, model.id).json()["id"]
-    assert_request(client_admin.delete, url=f"{ADMIN_ROUTE}/{model.id}/assets/{asset_id}")
+    assert_request(client.delete, url=f"{ROUTE}/{model.id}/assets/{asset_id}")
     _upload_spike_report(client, model.id, filename="other.h5")
 
 

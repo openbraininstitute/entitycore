@@ -35,7 +35,7 @@ The metadata describes the whole file, so it is an upper bound for any part of i
 
 The create schema requires at least one population, with non-empty and distinct names, non-negative counts, no more spiking nodes than spikes in a population, a total equal to the sum of the populations, finite times and `t_start <= t_end`.
 
-The circuit and the metadata describe the file, so the user update doesn't accept them: a different file or circuit means a new entity. The admin update keeps them, to fix data.
+Users, and tasks acting for them, can update the metadata, e.g. to fill it in or correct it after the upload. The user update doesn't accept `circuit_id`, as the populations only make sense for that circuit; a different circuit means a new entity. After an update, the row is checked with the same rules as create, so an update that breaks them gets 422 and changes nothing.
 
 As for the electrode arrays, a private spike report file can only refer to a circuit of its own project or to a public one.
 
@@ -49,12 +49,9 @@ Standard entity routes at `/spike-report-file`, with a filter on `circuit_id`.
 
 The label is the one of the spike file of a `SimulationResult`, as the content is the same.
 
-The entity holds at most one `spike_report` asset, and users can't delete it. A user who uploaded the wrong file deletes the entity and creates a new one; admins can still delete the asset. This keeps the file and its metadata consistent, and the same entity always replays the same spikes. Two optional fields of `LabelRequirements` express these rules, so other labels can opt in:
+The entity holds at most one `spike_report` asset, so there is no doubt about which file to replay. The optional field `is_unique` of `LabelRequirements` expresses this, so other labels can opt in: a second asset with the label on the same entity gets 409 `ASSET_DUPLICATED`, and the upload locks the entity row so two concurrent uploads can't both pass. An unfinished multipart upload holds the label too; deleting it frees the label.
 
-| Field | Default | Effect |
-|---|---|---|
-| `is_unique` | `False` | A second asset with the label on the same entity gets 409 `ASSET_DUPLICATED`. The upload locks the entity row, so two concurrent uploads can't both pass. |
-| `is_deletable` | `True` | With `False`, the user route answers 409 `ASSET_NOT_DELETABLE`, unless the asset is still `uploading`: an unfinished multipart upload can always be deleted, so it doesn't hold the label forever. The admin route and the deletion of the entity still remove the asset. |
+Users can delete the asset and upload another file, then update the metadata. Simulations aren't affected: each keeps its own copy of the spikes it replays.
 
 ## Alternatives considered
 
@@ -65,7 +62,6 @@ The entity holds at most one `spike_report` asset, and users can't delete it. A 
 ## Consequences
 
 - New table `spike_report_file` and a new `entitytype` value. No change to existing tables.
-- Users can't fix a wrong upload in place: they delete the entity and register the file again.
 - The metadata is only as correct as what the client sends. Clients should compute it from the file, as the entitysdk helper does.
 
 ## Follow-ups

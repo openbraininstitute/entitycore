@@ -23,6 +23,7 @@ from app.dependencies.common import (
 )
 from app.dependencies.db import SessionDep
 from app.dependencies.filter import FilterDep
+from app.errors import ensure_valid_schema
 from app.filters.spike_report_file import (
     SpikeReportFileFilter,
 )
@@ -140,17 +141,19 @@ def update_one(
     json_model: SpikeReportFileUserUpdate,  # pyright: ignore [reportInvalidTypeForm]
     expand: ExpandDep = frozenset(),
 ) -> SpikeReportFileRead:
-    return router_update_one(
-        id_=id_,
-        db=db,
-        db_model_class=SpikeReportFile,
-        user_context=user_context,
-        json_model=json_model,
-        response_schema_class=SpikeReportFileRead,
-        apply_operations=_load,
-        check_authorized_project=True,
-        expand=expand,
-    )
+    # The read schema checks the updated row, with the same rules as create.
+    with ensure_valid_schema("Spike report file is invalid after the update"):
+        return router_update_one(
+            id_=id_,
+            db=db,
+            db_model_class=SpikeReportFile,
+            user_context=user_context,
+            json_model=json_model,
+            response_schema_class=SpikeReportFileRead,
+            apply_operations=_load,
+            check_authorized_project=True,
+            expand=expand,
+        )
 
 
 def admin_update_one(
@@ -160,17 +163,19 @@ def admin_update_one(
     json_model: SpikeReportFileAdminUpdate,  # pyright: ignore [reportInvalidTypeForm]
     expand: ExpandDep = frozenset(),
 ) -> SpikeReportFileRead:
-    return router_update_one(
-        id_=id_,
-        db=db,
-        db_model_class=SpikeReportFile,
-        user_context=user_context,
-        json_model=json_model,
-        response_schema_class=SpikeReportFileRead,
-        apply_operations=_load,
-        check_authorized_project=False,
-        expand=expand,
-    )
+    # The read schema checks the updated row, with the same rules as create.
+    with ensure_valid_schema("Spike report file is invalid after the update"):
+        return router_update_one(
+            id_=id_,
+            db=db,
+            db_model_class=SpikeReportFile,
+            user_context=user_context,
+            json_model=json_model,
+            response_schema_class=SpikeReportFileRead,
+            apply_operations=_load,
+            check_authorized_project=False,
+            expand=expand,
+        )
 
 
 def _read_many(

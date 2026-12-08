@@ -12,14 +12,6 @@ from app.schemas.utils import make_update_schema
 
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
-FILE_METADATA_FIELDS = {
-    "circuit_id",
-    "node_populations",
-    "t_start",
-    "t_end",
-    "number_spikes",
-}
-
 
 class NodePopulationSpikes(TypedDict):
     """The spikes of one node population of a spike report file."""
@@ -36,8 +28,6 @@ class SpikeReportFileBaseMixin(NameDescriptionMixin):
     t_end: FiniteFloat
     number_spikes: NonNegativeInt
 
-
-class SpikeReportFileCreate(SpikeReportFileBaseMixin, EntityCreate):
     @model_validator(mode="after")
     def check_metadata(self) -> Self:
         if self.t_end < self.t_start:
@@ -58,12 +48,16 @@ class SpikeReportFileCreate(SpikeReportFileBaseMixin, EntityCreate):
         return self
 
 
+class SpikeReportFileCreate(SpikeReportFileBaseMixin, EntityCreate):
+    pass
+
+
 class SpikeReportFileAdminCreate(AuthorizedProjectIdMixin, SpikeReportFileCreate):
     pass
 
 
 SpikeReportFileUserUpdate = make_update_schema(
-    SpikeReportFileCreate, "SpikeReportFileUserUpdate", excluded_fields=FILE_METADATA_FIELDS
+    SpikeReportFileCreate, "SpikeReportFileUserUpdate", excluded_fields={"circuit_id"}
 )  # pyright: ignore [reportInvalidTypeForm]
 
 SpikeReportFileAdminUpdate = make_update_schema(

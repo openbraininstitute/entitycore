@@ -566,11 +566,15 @@ def delete_entity_asset(
         )
 
     with ensure_result(f"Asset {asset_id} not found", error_code=ApiErrorCode.ASSET_NOT_FOUND):
-        label = repos.asset.get_entity_asset(entity_type, entity_id, asset_id).label
-    requirements = (allowed_asset_labels_for(entity) or {}).get(label, [])
-    if not all(r.is_deletable for r in requirements):
+        db_asset = repos.asset.get_entity_asset(entity_type, entity_id, asset_id)
+    requirements = (allowed_asset_labels_for(entity) or {}).get(db_asset.label, [])
+    # An unfinished upload can always be deleted, to free the label for a new upload.
+    is_uploading = db_asset.status == AssetStatus.UPLOADING
+    if not is_uploading and not all(r.is_deletable for r in requirements):
         raise ApiError(
-            message=f"Assets with label {label} can't be deleted, delete the entity instead",
+            message=(
+                f"Assets with label {db_asset.label} can't be deleted, delete the entity instead"
+            ),
             error_code=ApiErrorCode.ASSET_NOT_DELETABLE,
             http_status_code=HTTPStatus.CONFLICT,
         )

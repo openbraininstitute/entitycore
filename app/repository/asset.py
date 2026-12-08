@@ -5,7 +5,7 @@ import uuid
 import sqlalchemy as sa
 
 from app.db.model import Asset, Entity
-from app.db.types import AssetStatus, EntityType
+from app.db.types import AssetLabel, AssetStatus, EntityType
 from app.repository.base import BaseRepository
 from app.schemas.asset import AssetCreate
 
@@ -67,7 +67,7 @@ class AssetRepository(BaseRepository):
         self.db.flush()
         return db_asset
 
-    def has_entity_asset_with_label(self, entity_id: uuid.UUID, label: str) -> bool:
+    def has_entity_asset_with_label(self, entity_id: uuid.UUID, label: AssetLabel) -> bool:
         """Return whether the entity has an asset with the given label."""
         query = sa.select(sa.exists().where(Asset.entity_id == entity_id, Asset.label == label))
         return bool(self.db.execute(query).scalar())

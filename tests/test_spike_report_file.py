@@ -395,3 +395,31 @@ def test_user_can_delete_entity_with_spike_report(client, model):
     _upload_spike_report(client, model.id)
     assert_request(client.delete, url=f"{ROUTE}/{model.id}")
     assert_request(client.get, url=f"{ROUTE}/{model.id}", expected_status_code=404)
+
+
+def _initiate_spike_report_upload(client, entity_id, expected_status_code=200):
+    return assert_request(
+        client.post,
+        url=f"{ROUTE}/{entity_id}/assets/multipart-upload/initiate",
+        json={
+            "filename": "spikes.h5",
+            "filesize": 3 * 5 * 1024**2,
+            "sha256_digest": "a" * 64,
+            "preferred_part_count": 3,
+            "label": AssetLabel.spike_report,
+            "content_type": "application/x-hdf5",
+        },
+        expected_status_code=expected_status_code,
+    )
+
+
+def test_unfinished_upload_takes_the_label(client, model):
+    _initiate_spike_report_upload(client, model.id)
+    response = _upload_spike_report(client, model.id, expected_status=409)
+    assert response.json()["error_code"] == "ASSET_DUPLICATED"
+
+
+def test_user_can_delete_unfinished_upload(client, model):
+    asset_id = _initiate_spike_report_upload(client, model.id).json()["id"]
+    assert_request(client.delete, url=f"{ROUTE}/{model.id}/assets/{asset_id}")
+    _upload_spike_report(client, model.id)

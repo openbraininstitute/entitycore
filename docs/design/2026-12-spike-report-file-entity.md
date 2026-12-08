@@ -54,7 +54,7 @@ The entity holds at most one `spike_report` asset, and users can't delete it. A 
 | Field | Default | Effect |
 |---|---|---|
 | `is_unique` | `False` | A second asset with the label on the same entity gets 409 `ASSET_DUPLICATED`. The upload locks the entity row, so two concurrent uploads can't both pass. |
-| `is_deletable` | `True` | With `False`, the user route answers 409 `ASSET_NOT_DELETABLE`. The admin route and the deletion of the entity still remove the asset. |
+| `is_deletable` | `True` | With `False`, the user route answers 409 `ASSET_NOT_DELETABLE`, unless the asset is still `uploading`: an unfinished multipart upload can always be deleted, so it doesn't hold the label forever. The admin route and the deletion of the entity still remove the asset. |
 
 ## Alternatives considered
 

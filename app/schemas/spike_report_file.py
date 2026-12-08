@@ -7,7 +7,7 @@ from app.schemas.base import (
     AuthorizedProjectIdMixin,
     NameDescriptionMixin,
 )
-from app.schemas.entity import EntityCreate, EntityRead, NestedEntityRead
+from app.schemas.entity import EntityCreate, EntityRead
 from app.schemas.utils import make_update_schema
 
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
@@ -71,10 +71,6 @@ SpikeReportFileAdminUpdate = make_update_schema(
     "SpikeReportFileAdminUpdate",
     excluded_fields=set(),
 )  # pyright : ignore [reportInvalidTypeForm]
-
-
-class NestedSpikeReportFileRead(SpikeReportFileBaseMixin, NestedEntityRead):
-    pass
 
 
 class SpikeReportFileRead(SpikeReportFileBaseMixin, EntityRead):

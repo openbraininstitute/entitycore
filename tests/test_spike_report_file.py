@@ -33,7 +33,10 @@ def json_data(root_circuit):
     return {
         "name": "my-spikes",
         "description": "my-description",
-        "node_population_names": ["thalamus_input"],
+        "node_populations": [
+            {"name": "thalamus_input", "number_spikes": 1000, "number_spiking_nodes": 200},
+            {"name": "cortex_input", "number_spikes": 234, "number_spiking_nodes": 100},
+        ],
         "t_start": 1.5,
         "t_end": 950.0,
         "number_spikes": 1234,
@@ -46,7 +49,10 @@ def public_json_data(public_root_circuit):
     return {
         "name": "my-spikes",
         "description": "my-description",
-        "node_population_names": ["thalamus_input"],
+        "node_populations": [
+            {"name": "thalamus_input", "number_spikes": 1000, "number_spiking_nodes": 200},
+            {"name": "cortex_input", "number_spikes": 234, "number_spiking_nodes": 100},
+        ],
         "t_start": 1.5,
         "t_end": 950.0,
         "number_spikes": 1234,
@@ -82,7 +88,7 @@ def _assert_read_response(data, json_data):
     check_entity_read_response(data, json_data, EntityType.spike_report_file)
 
     assert data["circuit_id"] == json_data["circuit_id"]
-    assert data["node_population_names"] == json_data["node_population_names"]
+    assert data["node_populations"] == json_data["node_populations"]
     assert data["t_start"] == json_data["t_start"]
     assert data["t_end"] == json_data["t_end"]
     assert data["number_spikes"] == json_data["number_spikes"]
@@ -218,10 +224,40 @@ def test_filtering(client, models):
     ("payload", "detail"),
     [
         ({"t_start": 10.0, "t_end": 5.0}, "t_end must not be smaller than t_start"),
-        ({"node_population_names": []}, "at least 1 item"),
+        ({"node_populations": []}, "at least 1 item"),
         ({"number_spikes": -1}, "greater than or equal to 0"),
-        ({"node_population_names": [""]}, "at least 1 character"),
-        ({"node_population_names": ["a", "a"]}, "must not contain duplicates"),
+        (
+            {
+                "node_populations": [{"name": "", "number_spikes": 1, "number_spiking_nodes": 1}],
+                "number_spikes": 1,
+            },
+            "at least 1 character",
+        ),
+        (
+            {
+                "node_populations": [
+                    {"name": "a", "number_spikes": 1, "number_spiking_nodes": 1},
+                    {"name": "a", "number_spikes": 1, "number_spiking_nodes": 1},
+                ],
+                "number_spikes": 2,
+            },
+            "must not repeat a name",
+        ),
+        (
+            {
+                "node_populations": [{"name": "a", "number_spikes": 1, "number_spiking_nodes": 2}],
+                "number_spikes": 1,
+            },
+            "must not be greater than",
+        ),
+        (
+            {
+                "node_populations": [{"name": "a", "number_spikes": -1, "number_spiking_nodes": 0}],
+                "number_spikes": -1,
+            },
+            "greater than or equal to 0",
+        ),
+        ({"number_spikes": 1}, "must be the sum"),
         ({"t_start": float("nan")}, "finite number"),
         ({"t_end": float("inf")}, "finite number"),
     ],
@@ -270,7 +306,12 @@ def test_upload_invalid_asset(client, model, filename, content_type, label):
 
 def test_create_one_large_number_spikes(client, json_data):
     number_spikes = 2**31
-    data = assert_request(client.post, url=ROUTE, json=json_data | {"number_spikes": number_spikes})
+    population = {"name": "a", "number_spikes": number_spikes, "number_spiking_nodes": 1}
+    data = assert_request(
+        client.post,
+        url=ROUTE,
+        json=json_data | {"number_spikes": number_spikes, "node_populations": [population]},
+    )
     assert data.json()["number_spikes"] == number_spikes
 
 
@@ -278,7 +319,7 @@ def test_create_one_large_number_spikes(client, json_data):
     "payload",
     [
         {"circuit_id": "00000000-0000-0000-0000-000000000000"},
-        {"node_population_names": ["other"]},
+        {"node_populations": [{"name": "other", "number_spikes": 1, "number_spiking_nodes": 1}]},
         {"t_start": 0.0},
         {"t_end": 2000.0},
         {"number_spikes": 1},
@@ -290,9 +331,13 @@ def test_user_cannot_update_file_metadata(client, model, payload):
 
 
 def test_admin_can_update_file_metadata(client_admin, model):
-    payload = {"node_population_names": ["other"], "t_end": 2000.0, "number_spikes": 1}
+    payload = {
+        "node_populations": [{"name": "other", "number_spikes": 1, "number_spiking_nodes": 1}],
+        "t_end": 2000.0,
+        "number_spikes": 1,
+    }
     data = assert_request(client_admin.patch, url=f"{ADMIN_ROUTE}/{model.id}", json=payload).json()
-    assert data["node_population_names"] == payload["node_population_names"]
+    assert data["node_populations"] == payload["node_populations"]
     assert data["t_end"] == payload["t_end"]
     assert data["number_spikes"] == payload["number_spikes"]
 

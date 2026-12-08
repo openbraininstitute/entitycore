@@ -1,8 +1,8 @@
 """Add spike_report_file
 
-Revision ID: b020e51bfb39
+Revision ID: 3fefadcb7691
 Revises: 766ed86f8c63
-Create Date: 2026-12-07 17:56:13.567700
+Create Date: 2026-12-08 09:31:53.285829
 
 """
 
@@ -17,7 +17,7 @@ from sqlalchemy import Text
 import app.db.types
 
 # revision identifiers, used by Alembic.
-revision: str = "b020e51bfb39"
+revision: str = "3fefadcb7691"
 down_revision: Union[str, None] = "766ed86f8c63"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -29,7 +29,7 @@ def upgrade() -> None:
         "spike_report_file",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("circuit_id", sa.Uuid(), nullable=False),
-        sa.Column("node_population_names", sa.ARRAY(sa.VARCHAR()), nullable=False),
+        sa.Column("node_populations", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("t_start", sa.Double(), nullable=False),
         sa.Column("t_end", sa.Double(), nullable=False),
         sa.Column("number_spikes", sa.BigInteger(), nullable=False),

@@ -2539,7 +2539,8 @@ class SpikeReportFile(Entity, NameDescriptionVectorMixin):
     Attributes:
         id (uuid.UUID): Primary key, referencing the entity ID.
         circuit_id (uuid.UUID): Circuit whose node populations the spikes belong to.
-        node_population_names (list[str]): Node populations with spikes in the file.
+        node_populations (list[dict]): Per node population of the file: its name, number of
+          spikes and number of distinct spiking nodes.
         t_start (float): Time of the first spike, in ms.
         t_end (float): Time of the last spike, in ms.
         number_spikes (int): Number of spikes in the file, over all populations.
@@ -2554,7 +2555,7 @@ class SpikeReportFile(Entity, NameDescriptionVectorMixin):
     circuit_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey(f"{EntityType.circuit}.id"), index=True
     )
-    node_population_names: Mapped[STRING_LIST]
+    node_populations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     t_start: Mapped[float]
     t_end: Mapped[float]
     number_spikes: Mapped[int] = mapped_column(BigInteger)

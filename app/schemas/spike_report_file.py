@@ -6,6 +6,7 @@ from pydantic import Field, NonNegativeInt, model_validator
 from app.schemas.base import (
     AuthorizedProjectIdMixin,
     NameDescriptionMixin,
+    Schema,
 )
 from app.schemas.entity import EntityCreate, EntityRead, NestedEntityRead
 from app.schemas.utils import make_update_schema
@@ -14,16 +15,29 @@ FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 FILE_METADATA_FIELDS = {
     "circuit_id",
-    "node_population_names",
+    "node_populations",
     "t_start",
     "t_end",
     "number_spikes",
 }
 
 
+class NodePopulationSpikes(Schema):
+    name: Annotated[str, Field(min_length=1)]
+    number_spikes: NonNegativeInt
+    number_spiking_nodes: NonNegativeInt
+
+    @model_validator(mode="after")
+    def check_counts(self) -> Self:
+        if self.number_spiking_nodes > self.number_spikes:
+            msg = "number_spiking_nodes must not be greater than number_spikes"
+            raise ValueError(msg)
+        return self
+
+
 class SpikeReportFileBaseMixin(NameDescriptionMixin):
     circuit_id: uuid.UUID
-    node_population_names: Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]
+    node_populations: Annotated[list[NodePopulationSpikes], Field(min_length=1)]
     t_start: FiniteFloat
     t_end: FiniteFloat
     number_spikes: NonNegativeInt
@@ -35,8 +49,14 @@ class SpikeReportFileCreate(SpikeReportFileBaseMixin, EntityCreate):
         if self.t_end < self.t_start:
             msg = "t_end must not be smaller than t_start"
             raise ValueError(msg)
-        if len(set(self.node_population_names)) != len(self.node_population_names):
-            msg = "node_population_names must not contain duplicates"
+        names = [population.name for population in self.node_populations]
+        if len(set(names)) != len(names):
+            msg = "node_populations must not repeat a name"
+            raise ValueError(msg)
+        if sum(population.number_spikes for population in self.node_populations) != (
+            self.number_spikes
+        ):
+            msg = "number_spikes must be the sum of the number_spikes of the node_populations"
             raise ValueError(msg)
         return self
 

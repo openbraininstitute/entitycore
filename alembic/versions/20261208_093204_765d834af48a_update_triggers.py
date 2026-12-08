@@ -1,8 +1,8 @@
 """Update triggers
 
-Revision ID: 70fde0d8ffe1
-Revises: b020e51bfb39
-Create Date: 2026-12-07 17:56:23.494821
+Revision ID: 765d834af48a
+Revises: 3fefadcb7691
+Create Date: 2026-12-08 09:32:04.422870
 
 """
 
@@ -19,8 +19,8 @@ from sqlalchemy import Text
 import app.db.types
 
 # revision identifiers, used by Alembic.
-revision: str = "70fde0d8ffe1"
-down_revision: Union[str, None] = "b020e51bfb39"
+revision: str = "765d834af48a"
+down_revision: Union[str, None] = "3fefadcb7691"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -23,13 +23,17 @@ class SpikeReportFile(Entity, NameDescriptionVectorMixin):
     __tablename__ = EntityType.spike_report_file.value
     id: Mapped[uuid.UUID] = mapped_column(ForeignKey("entity.id"), primary_key=True)
     circuit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("circuit.id"), index=True)
-    node_population_names: Mapped[STRING_LIST]
+    node_populations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     t_start: Mapped[float]       # first spike, ms
     t_end: Mapped[float]         # last spike, ms
-    number_spikes: Mapped[int] = mapped_column(BigInteger)
+    number_spikes: Mapped[int] = mapped_column(BigInteger)  # total, all populations
 ```
 
-The metadata is read from the file by whoever creates the entity, so a client can show, filter and check a file without downloading it. It is not checked against the file: a stimulus that replays the spikes reads the file itself. The create schema requires at least one population, with non-empty and distinct names, a non-negative spike count, finite times and `t_start <= t_end`.
+Each item of `node_populations` holds a population's `name`, `number_spikes` and `number_spiking_nodes` (distinct node ids with at least one spike). One list keeps the names next to their counts, so they can't drift apart.
+
+The metadata describes the whole file, so it is an upper bound for any part of it a simulation replays (e.g. a time window, or some of the populations). Clients use it to show and filter files, and to warn or refuse before downloading one, for example when the spikes can't fit in memory: every rank of a NEURODAMUS simulation reads all the replayed spikes. Sizing a simulation still comes from the spike file written for it (`replay_spikes` on the `Simulation`). So the metadata doesn't need to be exact, but it must not undercount. It is read from the file by whoever creates the entity, and entitycore doesn't check it against the file.
+
+The create schema requires at least one population, with non-empty and distinct names, non-negative counts, no more spiking nodes than spikes in a population, a total equal to the sum of the populations, finite times and `t_start <= t_end`.
 
 The circuit and the metadata describe the file, so the user update doesn't accept them: a different file or circuit means a new entity. The admin update keeps them, to fix data.
 
@@ -66,5 +70,5 @@ The entity holds at most one `spike_report` asset, and users can't delete it. A 
 
 ## Follow-ups
 
-- entitysdk: `SpikeReportFile` model, and a helper that reads a spike file, creates the entity with its metadata and uploads the file.
+- entitysdk: `SpikeReportFile` model, and a helper that reads a spike file, creates the entity with its metadata and uploads the file. It computes the per-population counts (spikes and distinct spiking nodes) in one chunked pass over `spikes/<population>/node_ids`, so the cost stays one read of the file.
 - obi-one: a stimulus block that replays the spikes of a `SpikeReportFile`.

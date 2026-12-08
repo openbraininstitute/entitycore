@@ -387,12 +387,6 @@ def _upload_spike_report(client, entity_id, filename="spikes.h5", expected_statu
     )
 
 
-def test_upload_second_spike_report(client, model):
-    _upload_spike_report(client, model.id)
-    response = _upload_spike_report(client, model.id, filename="other.h5", expected_status=409)
-    assert response.json()["error_code"] == "ASSET_DUPLICATED"
-
-
 def test_user_can_replace_spike_report(client, model):
     asset_id = _upload_spike_report(client, model.id).json()["id"]
     assert_request(client.delete, url=f"{ROUTE}/{model.id}/assets/{asset_id}")
@@ -405,10 +399,10 @@ def test_user_can_delete_entity_with_spike_report(client, model):
     assert_request(client.get, url=f"{ROUTE}/{model.id}", expected_status_code=404)
 
 
-def _initiate_spike_report_upload(client, entity_id, expected_status_code=200):
-    return assert_request(
+def test_user_can_delete_unfinished_upload(client, model):
+    asset_id = assert_request(
         client.post,
-        url=f"{ROUTE}/{entity_id}/assets/multipart-upload/initiate",
+        url=f"{ROUTE}/{model.id}/assets/multipart-upload/initiate",
         json={
             "filename": "spikes.h5",
             "filesize": 3 * 5 * 1024**2,
@@ -417,17 +411,6 @@ def _initiate_spike_report_upload(client, entity_id, expected_status_code=200):
             "label": AssetLabel.spike_report,
             "content_type": "application/x-hdf5",
         },
-        expected_status_code=expected_status_code,
-    )
-
-
-def test_unfinished_upload_takes_the_label(client, model):
-    _initiate_spike_report_upload(client, model.id)
-    response = _upload_spike_report(client, model.id, expected_status=409)
-    assert response.json()["error_code"] == "ASSET_DUPLICATED"
-
-
-def test_user_can_delete_unfinished_upload(client, model):
-    asset_id = _initiate_spike_report_upload(client, model.id).json()["id"]
+    ).json()["id"]
     assert_request(client.delete, url=f"{ROUTE}/{model.id}/assets/{asset_id}")
     _upload_spike_report(client, model.id)

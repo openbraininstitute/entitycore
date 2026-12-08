@@ -247,7 +247,6 @@ def create_entity_asset_unverified(  # ruff:ignore[too-many-arguments]
             asset_create,
             allowed_asset_labels_for(entity),
         )
-    _raise_on_unique_label_taken(repos, entity, asset_create.label)
     with ensure_uniqueness(
         f"Asset with path {asset_create.path!r} and "
         f"full_path {asset_create.full_path!r} already exists",
@@ -257,20 +256,6 @@ def create_entity_asset_unverified(  # ruff:ignore[too-many-arguments]
             entity_id=entity.id,
             asset=asset_create,
             status=status,
-        )
-
-
-def _raise_on_unique_label_taken(repos: RepositoryGroup, entity: Entity, label: AssetLabel) -> None:
-    requirements = (allowed_asset_labels_for(entity) or {}).get(label, [])
-    if not any(r.is_unique for r in requirements):
-        return
-    # Lock the entity, so that two concurrent uploads can't both pass the check.
-    repos.db.execute(sa.select(Entity.id).where(Entity.id == entity.id).with_for_update())
-    if repos.asset.has_entity_asset_with_label(entity.id, label):
-        raise ApiError(
-            message=f"The entity already has an asset with label {label}",
-            error_code=ApiErrorCode.ASSET_DUPLICATED,
-            http_status_code=HTTPStatus.CONFLICT,
         )
 
 

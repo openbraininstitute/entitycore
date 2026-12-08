@@ -49,14 +49,15 @@ Standard entity routes at `/spike-report-file`, with a filter on `circuit_id`.
 
 The label is the one of the spike file of a `SimulationResult`, as the content is the same.
 
-The entity holds at most one `spike_report` asset, so there is no doubt about which file to replay. The optional field `is_unique` of `LabelRequirements` expresses this, so other labels can opt in: a second asset with the label on the same entity gets 409 `ASSET_DUPLICATED`, and the upload locks the entity row so two concurrent uploads can't both pass. An unfinished multipart upload holds the label too; deleting it frees the label.
+Consumers expect one `spike_report` asset per entity and fail with a clear error otherwise, as for the electrode arrays, whose clients select the weight matrix with exactly one match. entitycore doesn't limit the number: an entity can have no file anyway, since creating it and uploading the file are two requests, so consumers check for one file in any case.
 
-Users can delete the asset and upload another file, then update the metadata. Simulations aren't affected: each keeps its own copy of the spikes it replays.
+Users can delete the asset and upload another file, then update the metadata. This includes an unfinished multipart upload, needed for files above the single-upload size limit: deleting the asset cancels it. Simulations aren't affected: each keeps its own copy of the spikes it replays.
 
 ## Alternatives considered
 
 - **`GenericDataset`.** No circuit to filter on, not meant as workflow input, and a directory asset leaves the file to replay ambiguous.
 - **A new asset label.** The file is a SONATA spike report like the one of a simulation result, so a second label for the same content adds nothing.
+- **Allowing at most one `spike_report` asset per entity in entitycore.** It needs a new rule in the asset upload path shared by every entity, and covers only half of the requirement: consumers still have to handle an entity with no file.
 - **Linking the entity to the simulations that replay it, and staging it when they run** (as for the electrode arrays). A stimulus can replay part of the file (a time window) at several times, so the file a simulation replays differs from the uploaded one. obi-one writes that file when it generates the simulation and stores it on the `Simulation` as `replay_spikes`, as for generated spikes. No link is needed.
 
 ## Consequences

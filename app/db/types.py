@@ -671,7 +671,6 @@ class LabelRequirements(BaseModel):
     description: str = ""
     is_appendable: bool = False
     is_replaceable: bool = False
-    is_unique: bool = False
 
     @model_validator(mode="after")
     def validate_directory_content_type(self):
@@ -1139,7 +1138,6 @@ ALLOWED_ASSET_LABELS_PER_ENTITY: dict[
                 content_type=ContentType.h5,
                 is_directory=False,
                 description="SONATA spike file, with the spikes of one or more node populations.",
-                is_unique=True,
             )
         ],
     },

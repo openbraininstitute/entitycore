@@ -84,6 +84,7 @@ from app.db.types import (
     ValidationStatus,
 )
 from app.schemas.publication import Author
+from app.schemas.spike_report_file import NodePopulationSpikes
 from app.utils.events import register_model_events
 from app.utils.uuid import create_uuid
 
@@ -2529,6 +2530,36 @@ class SimulatableExtracellularRecordingArray(Entity, NameDescriptionVectorMixin)
     electrode_type: Mapped[ElectrodeType]
 
     circuit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{EntityType.circuit}.id"))
+
+    __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]
+
+
+class SpikeReportFile(Entity, NameDescriptionVectorMixin):
+    """SONATA spike file of a circuit, e.g. to replay its spikes in a simulation.
+
+    Attributes:
+        id (uuid.UUID): Primary key, referencing the entity ID.
+        circuit_id (uuid.UUID): Circuit whose node populations the spikes belong to.
+        node_populations (list[NodePopulationSpikes]): Per node population of the file: its
+          name, number of spikes and number of distinct spiking nodes.
+        t_start (float): Time of the first spike, in ms.
+        t_end (float): Time of the last spike, in ms.
+        number_spikes (int): Number of spikes in the file, over all populations.
+
+    Assets:
+        - an HDF5 file with label `spike_report`, in the SONATA spike file format.
+    """
+
+    __tablename__ = EntityType.spike_report_file.value
+
+    id: Mapped[uuid.UUID] = mapped_column(ForeignKey("entity.id"), primary_key=True)
+    circuit_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{EntityType.circuit}.id"), index=True
+    )
+    node_populations: Mapped[list[NodePopulationSpikes]] = mapped_column(JSONB)
+    t_start: Mapped[float]
+    t_end: Mapped[float]
+    number_spikes: Mapped[int] = mapped_column(BigInteger)
 
     __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]
 

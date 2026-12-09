@@ -2,7 +2,7 @@
 # Automatically generated, do not edit!
 set -euo pipefail
 SCRIPT_VERSION="1"
-SCRIPT_DB_VERSION="766ed86f8c63"
+SCRIPT_DB_VERSION="765d834af48a"
 echo "DB dump (version $SCRIPT_VERSION for db version $SCRIPT_DB_VERSION)"
 
 
@@ -249,6 +249,8 @@ SET TRANSACTION READ ONLY;
 \copy (SELECT t0.* FROM skeletonization_execution AS t0 JOIN activity AS t1 ON t1.id=t0.id WHERE t1.authorized_public IS NOT false) TO '$DATA_DIR/skeletonization_execution.csv' WITH CSV HEADER;
 \echo Dumping table species
 \copy (SELECT t0.* FROM species AS t0  WHERE TRUE) TO '$DATA_DIR/species.csv' WITH CSV HEADER;
+\echo Dumping table spike_report_file
+\copy (SELECT t0.* FROM spike_report_file AS t0 JOIN entity AS t1 ON t1.id=t0.id JOIN entity AS t2 ON t2.id=t0.circuit_id WHERE t1.authorized_public IS NOT false AND t2.authorized_public IS NOT false) TO '$DATA_DIR/spike_report_file.csv' WITH CSV HEADER;
 \echo Dumping table strain
 \copy (SELECT t0.* FROM strain AS t0  WHERE TRUE) TO '$DATA_DIR/strain.csv' WITH CSV HEADER;
 \echo Dumping table subject
@@ -277,7 +279,7 @@ install -m 755 /dev/stdin "$WORK_DIR/load.sh" <<'EOF_LOAD_SCRIPT'
 # Automatically generated, do not edit!
 set -euo pipefail
 SCRIPT_VERSION="1"
-SCRIPT_DB_VERSION="766ed86f8c63"
+SCRIPT_DB_VERSION="765d834af48a"
 echo "DB load (version $SCRIPT_VERSION for db version $SCRIPT_DB_VERSION)"
 
 

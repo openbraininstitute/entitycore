@@ -51,6 +51,7 @@ class EntityRoute(HyphenStrEnum):
     extracellular_recording = auto()
     generic_dataset = auto()
     optical_physiology_recording = auto()
+    spike_report_file = auto()
 
 
 class GlobalRoute(HyphenStrEnum):

@@ -1,0 +1,24 @@
+from uuid import UUID
+
+from app.db.model import SpikeReportFile
+from app.filters.base import CustomFilter
+from app.filters.common import (
+    ILikeSearchFilterMixin,
+    NameFilterMixin,
+)
+from app.filters.entity import EntityFilterMixin
+
+
+class SpikeReportFileFilter(
+    NameFilterMixin,
+    EntityFilterMixin,
+    ILikeSearchFilterMixin,
+    CustomFilter,
+):
+    circuit_id: UUID | None = None
+
+    order_by: list[str] = ["-creation_date"]  # ruff:ignore[mutable-class-default]
+
+    class Constants(CustomFilter.Constants):
+        model = SpikeReportFile
+        ordering_model_fields = ["creation_date", "update_date", "name"]  # ruff:ignore[mutable-class-default]

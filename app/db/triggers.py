@@ -33,6 +33,7 @@ from app.db.model import (
     SingleNeuronSynaptome,
     SingleNeuronSynaptomeSimulation,
     SkeletonizationConfig,
+    SpikeReportFile,
     TaskConfig,
     ValidationResult,
 )
@@ -251,6 +252,7 @@ protected_entity_relationships = [
     (SingleNeuronSimulation, "me_model_id"),
     (SingleNeuronSynaptome, "me_model_id"),
     (SingleNeuronSynaptomeSimulation, "synaptome_id"),
+    (SpikeReportFile, "circuit_id"),
     (ValidationResult, "validated_entity_id"),
     (IonChannelModelingConfig, "ion_channel_modeling_campaign_id"),
     (SkeletonizationConfig, "skeletonization_campaign_id"),

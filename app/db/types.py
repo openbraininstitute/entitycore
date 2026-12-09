@@ -155,6 +155,7 @@ class EntityType(StrEnum):
     extracellular_recording = auto()
     generic_dataset = auto()
     optical_physiology_recording = auto()
+    spike_report_file = auto()
 
 
 class TaskResultType(StrEnum):
@@ -1132,6 +1133,15 @@ ALLOWED_ASSET_LABELS_PER_ENTITY: dict[
                 content_type=ContentType.json,
                 is_directory=False,
                 description="File with electrode locations.",
+            )
+        ],
+    },
+    EntityType.spike_report_file: {
+        AssetLabel.spike_report: [
+            LabelRequirements(
+                content_type=ContentType.h5,
+                is_directory=False,
+                description="SONATA spike file, with the spikes of one or more node populations.",
             )
         ],
     },

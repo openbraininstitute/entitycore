@@ -1,7 +1,7 @@
 """Add memodel validation task types
 
 Revision ID: 4fb4e00af33d
-Revises: 766ed86f8c63
+Revises: 765d834af48a
 Create Date: 2026-12-09 15:14:03.211903
 
 """
@@ -17,7 +17,7 @@ import app.db.types
 
 # revision identifiers, used by Alembic.
 revision: str = "4fb4e00af33d"
-down_revision: Union[str, None] = "766ed86f8c63"
+down_revision: Union[str, None] = "765d834af48a"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

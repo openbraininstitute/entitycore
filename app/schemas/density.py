@@ -43,7 +43,7 @@ class ExperimentalDensityCreate(
     SubjectCreateMixin,
     EntityCreate,
 ):
-    legacy_id: str | None
+    legacy_id: str | None = None
     measurements: list[MeasurementRecordCreate]
 
 

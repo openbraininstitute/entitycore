@@ -147,9 +147,9 @@ def workflows(
         "memodel-build": add_task_config(
             "memodel-build", TaskConfigType.memodel_build__campaign, minutes=1
         ),
-        "mesh-conversion": add_task_config(
-            "mesh-conversion",
-            TaskConfigType.em_cell_mesh_conversion__config,
+        "mesh-extraction": add_task_config(
+            "mesh-extraction",
+            TaskConfigType.circuit_extraction__campaign,
             minutes=2,
             created_by_id=user_2_id,
         ),
@@ -162,9 +162,10 @@ def workflows(
             "sim-ion-channel", ion_channel_model_id, minutes=6
         ),
     }
-    # child config, unlisted type, invalid simulated entity type, legacy entity
+    # child config, unlisted types, invalid simulated entity type, legacy entity
     add_task_config("memodel-build-config", TaskConfigType.memodel_build__config, minutes=7)
     add_task_config("circuit-sim", TaskConfigType.circuit_simulation__campaign, minutes=8)
+    add_task_config("mesh-conversion", TaskConfigType.em_cell_mesh_conversion__config, minutes=8)
     add_simulation_campaign("sim-emodel", emodel_id, minutes=9)
     add_db(
         db,
@@ -212,8 +213,8 @@ def test_read_many(client, workflows, user_id):
     }
     assert rows["memodel-build"]["created_by"]["id"] == str(user_id)
     assert rows["memodel-build"]["updated_by"]["id"] == str(user_id)
-    assert rows["mesh-conversion"]["workflow_type"] == "em_cell_mesh_conversion__config"
-    assert rows["mesh-conversion"]["created_by"]["pref_label"] == "other user"
+    assert rows["mesh-extraction"]["workflow_type"] == "circuit_extraction__campaign"
+    assert rows["mesh-extraction"]["created_by"]["pref_label"] == "other user"
 
     sim = rows["sim-microcircuit"]
     assert sim["type"] == "simulation_campaign"
@@ -278,30 +279,30 @@ def test_authorization(clients, add_task_config):
         ({"name": "sim-memodel"}, ["sim-memodel"]),
         ({"name__in": ["sim-memodel", "memodel-build"]}, ["sim-memodel", "memodel-build"]),
         ({"name__ilike": "%memodel%"}, ["sim-memodel", "memodel-build"]),
-        ({"ilike_search": "*conversion desc*"}, ["mesh-conversion"]),
+        ({"ilike_search": "*extraction desc*"}, ["mesh-extraction"]),
         ({"ilike_search": "*microcircuit*"}, ["sim-microcircuit"]),
         ({"workflow_type": "simulation_campaign__memodel"}, ["sim-memodel"]),
         (
             {
                 "workflow_type__in": [
-                    "em_cell_mesh_conversion__config",
+                    "circuit_extraction__campaign",
                     "simulation_campaign__ion_channel_model",
                 ]
             },
-            ["sim-ion-channel", "mesh-conversion"],
+            ["sim-ion-channel", "mesh-extraction"],
         ),
         ({"scale": "whole_brain"}, ["sim-whole-brain"]),
         (
             {"scale__in": ["microcircuit", "whole_brain"]},
             ["sim-whole-brain", "sim-microcircuit"],
         ),
-        ({"created_by__pref_label__in": ["other user"]}, ["mesh-conversion"]),
-        ({"created_by__pref_label__ilike": "%other%"}, ["mesh-conversion"]),
-        ({"updated_by__pref_label": "other user"}, ["mesh-conversion"]),
+        ({"created_by__pref_label__in": ["other user"]}, ["mesh-extraction"]),
+        ({"created_by__pref_label__ilike": "%other%"}, ["mesh-extraction"]),
+        ({"updated_by__pref_label": "other user"}, ["mesh-extraction"]),
         ({"authorized_public": True}, ["sim-whole-brain"]),
         ({"lifecycle_status": "active", "name": "sim-memodel"}, ["sim-memodel"]),
         ({"lifecycle_status__in": ["draft", "disqualified"]}, []),
-        ({"creation_date__lte": "2026-01-01T00:02:00Z"}, ["mesh-conversion", "memodel-build"]),
+        ({"creation_date__lte": "2026-01-01T00:02:00Z"}, ["mesh-extraction", "memodel-build"]),
     ],
 )
 @pytest.mark.usefixtures("workflows")
@@ -336,7 +337,7 @@ def test_lifecycle_status(db, client, workflows):
             "name",
             [
                 "memodel-build",
-                "mesh-conversion",
+                "mesh-extraction",
                 "sim-ion-channel",
                 "sim-memodel",
                 "sim-microcircuit",
@@ -350,7 +351,7 @@ def test_lifecycle_status(db, client, workflows):
                 "sim-microcircuit",
                 "sim-memodel",
                 "sim-ion-channel",
-                "mesh-conversion",
+                "mesh-extraction",
                 "memodel-build",
             ],
         ),
@@ -358,7 +359,7 @@ def test_lifecycle_status(db, client, workflows):
             "creation_date",
             [
                 "memodel-build",
-                "mesh-conversion",
+                "mesh-extraction",
                 "sim-microcircuit",
                 "sim-whole-brain",
                 "sim-memodel",
@@ -372,7 +373,7 @@ def test_lifecycle_status(db, client, workflows):
                 "sim-memodel",
                 "sim-whole-brain",
                 "sim-microcircuit",
-                "mesh-conversion",
+                "mesh-extraction",
                 "memodel-build",
             ],
         ),
@@ -390,6 +391,7 @@ def test_ordering(client, order_by, expected):
         {"workflow_type": "simulation_campaign__emodel"},
         {"workflow_type__in": ["memodel_build__config"]},
         {"workflow_type": "circuit_simulation__campaign"},
+        {"workflow_type": "em_cell_mesh_conversion__config"},
         {"scale__in": ["huge"]},
         {"order_by": "scale"},
         {"order_by": "workflow_type"},
@@ -405,7 +407,7 @@ def test_facets(client, user_id):
     facets = response["facets"]
     assert set(facets) == {"workflow_type", "scale", "created_by"}
     assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
-        ("em_cell_mesh_conversion__config", 1),
+        ("circuit_extraction__campaign", 1),
         ("memodel_build__campaign", 1),
         ("simulation_campaign__circuit", 2),
         ("simulation_campaign__ion_channel_model", 1),

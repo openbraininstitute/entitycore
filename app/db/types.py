@@ -228,10 +228,7 @@ class WorkflowType(StrEnum):
     ion_channel_modeling__campaign = auto()
     skeletonization__campaign = auto()
     em_synapse_mapping__campaign = auto()
-    aind_ephys_preprocessing__campaign = auto()
-    aind_ephys_spikesorting__campaign = auto()
     extracellular_recording_weights_calculation__campaign = auto()
-    mesh_lod_generation__campaign = auto()
     efeature_extraction__campaign = auto()
     emodel_optimization__campaign = auto()
     optimized_emodel_analysis_validation__campaign = auto()
@@ -239,8 +236,6 @@ class WorkflowType(StrEnum):
     circuit_simplification__campaign = auto()
     circuit_single_build__campaign = auto()
     memodel_build__campaign = auto()
-    memodel_validation__campaign = auto()
-    em_cell_mesh_conversion__config = auto()
     simulation_campaign__circuit = auto()
     simulation_campaign__memodel = auto()
     simulation_campaign__ion_channel_model = auto()
@@ -251,6 +246,11 @@ UNLISTED_TASK_CONFIG_TYPES: frozenset[TaskConfigType] = frozenset(
     {
         TaskConfigType.circuit_simulation__campaign,
         TaskConfigType.ion_channel_simulation__campaign,
+        TaskConfigType.aind_ephys_preprocessing__campaign,
+        TaskConfigType.aind_ephys_spikesorting__campaign,
+        TaskConfigType.mesh_lod_generation__campaign,
+        TaskConfigType.memodel_validation__campaign,
+        TaskConfigType.em_cell_mesh_conversion__config,
     }
 )
 

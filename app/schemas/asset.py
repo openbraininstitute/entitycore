@@ -111,7 +111,7 @@ class SizeAndDigestMixin(Schema):
     """Mixin with size and digest."""
 
     size: int
-    sha256_digest: Sha256Digest | None
+    sha256_digest: Sha256Digest | None = None
 
 
 class AssetRead(AssetBase, SizeAndDigestMixin, TimestapMixin):
@@ -149,7 +149,7 @@ class AssetCreate(AssetBase, SizeAndDigestMixin):
     """Asset model for creation."""
 
     entity_type: EntityType
-    parent_id: uuid.UUID | None
+    parent_id: uuid.UUID | None = None
     created_by_id: uuid.UUID
     updated_by_id: uuid.UUID
 

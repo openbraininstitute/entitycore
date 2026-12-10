@@ -13,7 +13,7 @@ from app.schemas.utils import make_update_schema
 
 
 class CellMorphologyBaseMixin(NameDescriptionMixin):
-    location: PointLocationBase | None
+    location: PointLocationBase | None = None
     legacy_id: list[str] | None = None
     has_segmented_spines: bool = False
     repair_pipeline_state: RepairPipelineType | None = None

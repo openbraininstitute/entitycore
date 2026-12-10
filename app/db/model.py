@@ -2586,4 +2586,104 @@ class ResearchLog(Entity, NameDescriptionVectorMixin):
     __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]
 
 
+def _workflow_select() -> sa.Select:
+    """Return the select of the entities listed as workflows, with their common columns."""
+    entity = Entity.__table__
+    task_config = TaskConfig.__table__
+    simulation_campaign = SimulationCampaign.__table__
+    circuit = Circuit.__table__
+    target = Entity.__table__.alias("workflow_target")
+    workflow_type = sa.case(
+        (task_config.c.id.is_not(None), sa.cast(task_config.c.task_config_type, String)),
+        else_=sa.literal("simulation_campaign__", String) + sa.cast(target.c.type, String),
+    )
+    return (
+        sa.select(
+            entity.c.id,
+            entity.c.type,
+            workflow_type.label("workflow_type"),
+            task_config.c.task_config_type,
+            target.c.type.label("simulated_entity_type"),
+            circuit.c.scale,
+            func.coalesce(task_config.c.name, simulation_campaign.c.name).label("name"),
+            func.coalesce(task_config.c.description, simulation_campaign.c.description).label(
+                "description"
+            ),
+            entity.c.lifecycle_status,
+            entity.c.authorized_project_id,
+            entity.c.authorized_public,
+            entity.c.creation_date,
+            entity.c.update_date,
+            entity.c.created_by_id,
+            entity.c.updated_by_id,
+        )
+        .select_from(entity)
+        .outerjoin(task_config, task_config.c.id == entity.c.id)
+        .outerjoin(simulation_campaign, simulation_campaign.c.id == entity.c.id)
+        .outerjoin(target, target.c.id == simulation_campaign.c.entity_id)
+        .outerjoin(circuit, circuit.c.id == simulation_campaign.c.entity_id)
+        .where(
+            entity.c.type.in_(
+                sa.bindparam(
+                    None,
+                    [EntityType.task_config, EntityType.simulation_campaign],
+                    expanding=True,
+                    literal_execute=True,
+                )
+            )
+        )
+    )
+
+
+class Workflow(Base):
+    """Read-only view of the entities representing a workflow run, used by `/entity/workflow`.
+
+    It's mapped on a select, not on a table: it isn't in the metadata, and it can't be written.
+    The rows are the task configs and the simulation campaigns; the service restricts them to
+    the types in `WorkflowType`.
+
+    Attributes:
+        id (uuid.UUID): The id of the task config or simulation campaign.
+        type (EntityType): `task_config` or `simulation_campaign`.
+        workflow_type (str): The task config type, or `simulation_campaign__<simulated type>`.
+        task_config_type (TaskConfigType | None): The task config type, for task configs.
+        simulated_entity_type (EntityType | None): The type of the simulated entity, for
+            simulation campaigns.
+        scale (CircuitScale | None): The scale of the simulated circuit, if any.
+    """
+
+    __tablename__ = "workflow"
+    __table__ = _workflow_select().subquery("workflow")
+    __mapper_args__ = {"primary_key": [__table__.c.id]}  # ruff:ignore[mutable-class-default]
+
+    id: Mapped[uuid.UUID]
+    type: Mapped[EntityType]
+    workflow_type: Mapped[str]
+    task_config_type: Mapped[TaskConfigType | None]
+    simulated_entity_type: Mapped[EntityType | None]
+    scale: Mapped[CircuitScale | None]
+    name: Mapped[str]
+    description: Mapped[str]
+    lifecycle_status: Mapped[EntityLifecycleStatus]
+    authorized_project_id: Mapped[uuid.UUID]
+    authorized_public: Mapped[bool]
+    creation_date: Mapped[datetime]
+    update_date: Mapped[datetime]
+    created_by_id: Mapped[uuid.UUID]
+    updated_by_id: Mapped[uuid.UUID]
+
+    created_by: Mapped[PlatformUser] = relationship(
+        "PlatformUser",
+        primaryjoin=lambda: foreign(Workflow.created_by_id) == PlatformUser.id,
+        uselist=False,
+        viewonly=True,
+    )
+    updated_by: Mapped[PlatformUser] = relationship(
+        "PlatformUser",
+        primaryjoin=lambda: foreign(Workflow.updated_by_id) == PlatformUser.id,
+        uselist=False,
+        viewonly=True,
+    )
+
+
 register_model_events()

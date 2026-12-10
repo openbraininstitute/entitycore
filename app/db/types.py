@@ -217,6 +217,67 @@ class TaskConfigType(StrEnum):
     em_cell_mesh_conversion__config = auto()
 
 
+class WorkflowType(StrEnum):
+    """Types of the workflows listed by `/entity/workflow`.
+
+    It's the allowlist of the visible types: the task config types of the campaigns, the config
+    types without campaign, and the simulation campaigns by type of the simulated entity.
+    """
+
+    circuit_extraction__campaign = auto()
+    ion_channel_modeling__campaign = auto()
+    skeletonization__campaign = auto()
+    em_synapse_mapping__campaign = auto()
+    aind_ephys_preprocessing__campaign = auto()
+    aind_ephys_spikesorting__campaign = auto()
+    extracellular_recording_weights_calculation__campaign = auto()
+    mesh_lod_generation__campaign = auto()
+    efeature_extraction__campaign = auto()
+    emodel_optimization__campaign = auto()
+    optimized_emodel_analysis_validation__campaign = auto()
+    circuit_synaptic_physiology_assignment__campaign = auto()
+    circuit_simplification__campaign = auto()
+    circuit_single_build__campaign = auto()
+    memodel_build__campaign = auto()
+    memodel_validation__campaign = auto()
+    em_cell_mesh_conversion__config = auto()
+    simulation_campaign__circuit = auto()
+    simulation_campaign__memodel = auto()
+    simulation_campaign__ion_channel_model = auto()
+
+
+# Lets the classification test tell a deliberately hidden type from a new unclassified one.
+UNLISTED_TASK_CONFIG_TYPES: frozenset[TaskConfigType] = frozenset(
+    {
+        TaskConfigType.circuit_simulation__campaign,
+        TaskConfigType.ion_channel_simulation__campaign,
+    }
+)
+
+
+def get_workflow_candidate_task_config_types() -> set[TaskConfigType]:
+    """Return the task config types that represent a workflow run.
+
+    They are the campaign types, and the config types of the workflows without campaign type.
+
+    Example:
+        >>> TaskConfigType.em_cell_mesh_conversion__config in (
+        ...     get_workflow_candidate_task_config_types()
+        ... )
+        True
+    """
+    campaign_suffix, config_suffix = "__campaign", "__config"
+    campaign_prefixes = {
+        t.removesuffix(campaign_suffix) for t in TaskConfigType if t.endswith(campaign_suffix)
+    }
+    return {
+        t
+        for t in TaskConfigType
+        if t.endswith(campaign_suffix)
+        or (t.endswith(config_suffix) and t.removesuffix(config_suffix) not in campaign_prefixes)
+    }
+
+
 class TaskActivityType(StrEnum):
     """Task activity types."""
 

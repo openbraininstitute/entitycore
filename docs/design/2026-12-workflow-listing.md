@@ -156,7 +156,7 @@ The rules, matching what the web app computes today:
 | Config type without campaign | the row itself | the task activities using it |
 | Simulation campaign | the simulations of the campaign | the simulation executions using the simulation |
 
-The status of a child is the status of its latest execution (by creation date). A child without execution is `created`, except a simulation without `sonata_simulation_config` asset, which is `error`: the web app applies this rule today (`getSimulationStatusFromExecutions`), since such a simulation can't run. In production, every child config of a campaign type has `task_config_generator_id`. In staging, 17 of them don't (1 `extracellular_recording_weights_calculation__config`, 8 `efeature_extraction__config`, 8 `circuit_simplification__config`); the web app finds their campaign through the config generation activity, and the status query does the same.
+The status of a child is the status of its latest execution (by creation date). A child without execution is `created`, except a simulation without `sonata_simulation_config` asset, which is `error`: the web app applies this rule today (`getSimulationStatusFromExecutions`), since such a simulation can't run. In production, every child config of a campaign type has `task_config_generator_id`. In staging, 17 of them don't (1 `extracellular_recording_weights_calculation__config`, 8 `efeature_extraction__config`, 8 `circuit_simplification__config`). Whether these are expected or broken records is not clarified yet (see Open questions); the web app finds their campaign through the config generation activity.
 
 ## Alternatives considered
 
@@ -186,3 +186,4 @@ The status of a child is the status of its latest execution (by creation date). 
 ## Open questions
 
 - Should `circuit_simulation__campaign` and `ion_channel_simulation__campaign` stay unlisted, or be removed from `TaskConfigType`?
+- Are the child configs without `task_config_generator_id` in staging expected, or broken records? If they're expected, `execution_status_counts` also finds the campaign through the config generation activity; otherwise `task_config_generator_id` is enough, and the records should be fixed.

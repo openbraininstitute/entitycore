@@ -49,6 +49,52 @@ The values are built from existing enum values, so entitycore doesn't own any fr
 
 The visible types are an explicit allowlist, the `WorkflowType` enum, and the endpoint returns only rows of these types. A new `TaskConfigType` is therefore not visible until it's added to `WorkflowType`, so that a workflow doesn't appear on the page before the web app can handle it. The candidate task config types that are deliberately not listed are kept in `UNLISTED_TASK_CONFIG_TYPES`. A test fails when a candidate type is in neither set, so that every new type is classified when it's added. Initially, `circuit_simulation__campaign` and `ion_channel_simulation__campaign` are not listed: the simulations use `SimulationCampaign`, and these types have no rows.
 
+### Mapping of the workflows of the web app
+
+The workflows offered by the web app today (category and type, as shown in the table of the Workflows page), how entitycore stores them, and their workflow type. A type is selected with `workflow_type`, plus `scale` for the circuit simulations. "Feature flag" marks the types shown only to some users.
+
+| Category | Type in the web app | Entity type | Classification in entitycore | `workflow_type` | Listed |
+|---|---|---|---|---|---|
+| Build | Ion channel | `task_config` | `task_config_type=ion_channel_modeling__campaign` | `ion_channel_modeling__campaign` | yes |
+| Build | Single neuron | `task_config` | `task_config_type=memodel_build__campaign` | `memodel_build__campaign` | yes |
+| Build | Synaptome | `task_config` | `task_config_type=circuit_single_build__campaign` | `circuit_single_build__campaign` | yes |
+| Build | Electron microscopy circuit | `task_config` | `task_config_type=em_synapse_mapping__campaign` | `em_synapse_mapping__campaign` | yes |
+| Build | Extracellular recording array (feature flag) | `task_config` | `task_config_type=extracellular_recording_weights_calculation__campaign` | `extracellular_recording_weights_calculation__campaign` | yes |
+| Build | Circuit synaptic physiology | `task_config` | `task_config_type=circuit_synaptic_physiology_assignment__campaign` | `circuit_synaptic_physiology_assignment__campaign` | yes |
+| Build | Single neuron synaptome (legacy) | `single_neuron_synaptome` | | | no, legacy |
+| Build | Ion channel (legacy) | `ion_channel_modeling_campaign` | | | no, legacy |
+| Simulate | Ion channel simulation | `simulation_campaign` | simulated entity `ion_channel_model` | `simulation_campaign__ion_channel_model` | yes |
+| Simulate | Single neuron | `simulation_campaign` | simulated entity `memodel` | `simulation_campaign__memodel` | yes |
+| Simulate | Synaptome | `simulation_campaign` | simulated entity `circuit`, `scale=single` | `simulation_campaign__circuit` | yes |
+| Simulate | Paired neurons | `simulation_campaign` | simulated entity `circuit`, `scale=pair` | `simulation_campaign__circuit` | yes |
+| Simulate | Small microcircuit | `simulation_campaign` | simulated entity `circuit`, `scale=small` | `simulation_campaign__circuit` | yes |
+| Simulate | Microcircuit | `simulation_campaign` | simulated entity `circuit`, `scale=microcircuit` | `simulation_campaign__circuit` | yes |
+| Simulate | Brain region (feature flag) | `simulation_campaign` | simulated entity `circuit`, `scale=region` | `simulation_campaign__circuit` | yes |
+| Simulate | Whole brain | `simulation_campaign` | simulated entity `circuit`, `scale=whole_brain` | `simulation_campaign__circuit` | yes |
+| Simulate | Single neuron (legacy) | `single_neuron_simulation` | | | no, legacy |
+| Simulate | Synaptome (legacy) | `single_neuron_synaptome_simulation` | | | no, legacy |
+| Extract | Circuit | `task_config` | `task_config_type=circuit_extraction__campaign` | `circuit_extraction__campaign` | yes |
+| Extract | Intracellular E-features | `task_config` | `task_config_type=efeature_extraction__campaign` | `efeature_extraction__campaign` | yes |
+| Process data | Circuit simplification (feature flag) | `task_config` | `task_config_type=circuit_simplification__campaign` | `circuit_simplification__campaign` | yes |
+| Process data | EM mesh skeletonization | `task_config` | `task_config_type=skeletonization__campaign` | `skeletonization__campaign` | yes |
+| Optimize | E-model | `task_config` | `task_config_type=emodel_optimization__campaign` | `emodel_optimization__campaign` | yes |
+| Validate (feature flag) | E-model | `task_config` | `task_config_type=optimized_emodel_analysis_validation__campaign` | `optimized_emodel_analysis_validation__campaign` | yes |
+
+Types without a matching type in the web app:
+
+| Entity type | Classification in entitycore | `workflow_type` | Rows (staging / production) | Listed |
+|---|---|---|---|---|
+| `task_config` | `task_config_type=aind_ephys_preprocessing__campaign` | `aind_ephys_preprocessing__campaign` | 2 / 0 | yes (see Open questions) |
+| `task_config` | `task_config_type=aind_ephys_spikesorting__campaign` | `aind_ephys_spikesorting__campaign` | 3 / 0 | yes (see Open questions) |
+| `task_config` | `task_config_type=mesh_lod_generation__campaign` | `mesh_lod_generation__campaign` | 0 / 0 | yes (see Open questions) |
+| `task_config` | `task_config_type=memodel_validation__campaign` | `memodel_validation__campaign` | 0 / 0 (new type) | yes (see Open questions) |
+| `task_config` | `task_config_type=em_cell_mesh_conversion__config` | `em_cell_mesh_conversion__config` | 4 / 10 | yes (see Open questions) |
+| `simulation_campaign` | simulated entity `circuit`, `scale=system` | `simulation_campaign__circuit` | | yes, with no type in the web app (Brain systems is disabled) |
+| `task_config` | `task_config_type=circuit_simulation__campaign` | | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` |
+| `task_config` | `task_config_type=ion_channel_simulation__campaign` | | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` |
+| `task_config` | the `__config` children of a campaign type, e.g. `memodel_build__config` | | | no, scan coordinates of a campaign |
+| `simulation_campaign` | simulated entity `emodel`, `single_neuron_synaptome` or `task_config` | | 3 / 3 | no, data errors |
+
 ### Response
 
 Each row has:
@@ -71,9 +117,35 @@ The facets are `workflow_type`, `scale` and `created_by`. The ids of the facets 
 
 `Workflow` is a read-only ORM class mapped on a select of `entity`, outer joined with `task_config`, `simulation_campaign`, the simulated entity and its circuit. The name and the description are taken from the table of each type. Mapping a class lets the listing reuse the shared query, filter, facet and authorization code unchanged. The select isn't part of the metadata, so it needs no migration.
 
+```mermaid
+flowchart LR
+  E["entity<br/>type IN (task_config, simulation_campaign)"] -->|LEFT JOIN on id| TC[task_config]
+  E -->|LEFT JOIN on id| SC[simulation_campaign]
+  SC -->|LEFT JOIN on entity_id| T["entity AS target<br/>(simulated entity)"]
+  SC -->|LEFT JOIN on entity_id| C["circuit<br/>(scale)"]
+  E & TC & SC & T & C --> W["Workflow<br/>id, type, workflow_type, task_config_type,<br/>simulated_entity_type, scale, name, description,<br/>lifecycle_status, authorization, dates, created_by, updated_by"]
+  W -->|"workflow_type IN WorkflowType<br/>+ authorization, filters, ordering, facets"| API["GET /entity/workflow"]
+```
+
+The computed columns:
+
+- `workflow_type`: `task_config.task_config_type` for a task config, else `'simulation_campaign__' || target.type`.
+- `name`, `description`: `coalesce(task_config.<column>, simulation_campaign.<column>)`.
+- `simulated_entity_type`: `target.type`; `scale`: `circuit.scale`, null when the simulated entity isn't a circuit.
+
 ### Execution status
 
-The table shows the execution status of each run: the number of child configs or simulations by status of their latest execution. The web app computes it now with 2 to 4 requests per row. A later change adds `execution_status_counts` to the response, computed with one query per page. The rules, matching what the web app computes today:
+The table shows the execution status of each run: the number of child configs or simulations by status of their latest execution. The web app computes it now with 2 to 4 requests per row. A later change adds `execution_status_counts` to the response, computed with one query per page.
+
+`execution_status_counts` is an object mapping each `ActivityStatus` to the number of children in that status; statuses without children are omitted. For example, a simulation campaign with 6 simulations, of which 3 ran successfully, 1 is running and 2 were never executed, has:
+
+```json
+"execution_status_counts": {"done": 3, "running": 1, "created": 2}
+```
+
+The web app shows it as the status badge of the row (e.g. "3 done, 1 running, 2 created"), as it does today from the counts it computes.
+
+The rules, matching what the web app computes today:
 
 | Row | Children | Executions |
 |---|---|---|
@@ -111,3 +183,4 @@ The status of a child is the status of its latest execution, or `created` withou
 ## Open questions
 
 - Should `circuit_simulation__campaign` and `ion_channel_simulation__campaign` stay unlisted, or be removed from `TaskConfigType`?
+- Should the types without a matching type in the web app (`aind_ephys_preprocessing__campaign`, `aind_ephys_spikesorting__campaign`, `mesh_lod_generation__campaign`, `memodel_validation__campaign`, `em_cell_mesh_conversion__config`) be listed now, or moved to `UNLISTED_TASK_CONFIG_TYPES` until the web app supports them?

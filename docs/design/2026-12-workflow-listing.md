@@ -47,7 +47,7 @@ Each row has a `workflow_type`, which the client maps to a category and a type:
 
 The values are built from existing enum values, so entitycore doesn't own any frontend naming. The circuit simulations are further split by the scale of the circuit, returned as a separate `scale` field and filter: putting it into the workflow type would add one value per scale for no gain, since `scale__in` already selects them.
 
-The visible types are an explicit allowlist, the `WorkflowType` enum, and the endpoint returns only rows of these types. A new `TaskConfigType` is therefore not visible until it's added to `WorkflowType`, so that a workflow doesn't appear on the page before the web app can handle it. The candidate task config types that are deliberately not listed are kept in `UNLISTED_TASK_CONFIG_TYPES`. A test fails when a candidate type is in neither set, so that every new type is classified when it's added. Initially, the unlisted types are:
+The visible types are an explicit allowlist, the `WorkflowType` enum, and the endpoint returns only rows of these types. A new `TaskConfigType` is therefore not visible until it's added to `WorkflowType`, so that a workflow doesn't appear on the page before the web app can handle it. A test classifies every `TaskConfigType` explicitly as listed (in `WorkflowType`), unlisted, or the config of a campaign child, and fails when a type is in none or in more than one of these groups, so that every new type is classified when it's added. The classification doesn't rely on the `__campaign` and `__config` suffixes, because nothing enforces that naming. Initially, the unlisted types are:
 
 - `circuit_simulation__campaign` and `ion_channel_simulation__campaign`: the simulations use `SimulationCampaign`, and these types have no rows.
 - `aind_ephys_preprocessing__campaign`, `aind_ephys_spikesorting__campaign`, `mesh_lod_generation__campaign`, `memodel_validation__campaign` and `em_cell_mesh_conversion__config`: the web app has no type for them yet. Each is moved to `WorkflowType` when the web app supports it.
@@ -87,14 +87,14 @@ Types without a matching type in the web app:
 
 | Entity type | Classification in entitycore | `workflow_type` | Rows (staging / production) | Listed |
 |---|---|---|---|---|
-| `task_config` | `task_config_type=aind_ephys_preprocessing__campaign` | `aind_ephys_preprocessing__campaign` | 2 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
-| `task_config` | `task_config_type=aind_ephys_spikesorting__campaign` | `aind_ephys_spikesorting__campaign` | 3 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
-| `task_config` | `task_config_type=mesh_lod_generation__campaign` | `mesh_lod_generation__campaign` | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
-| `task_config` | `task_config_type=memodel_validation__campaign` | `memodel_validation__campaign` | 0 / 0 (new type) | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
-| `task_config` | `task_config_type=em_cell_mesh_conversion__config` | `em_cell_mesh_conversion__config` | 4 / 10 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
+| `task_config` | `task_config_type=aind_ephys_preprocessing__campaign` | `aind_ephys_preprocessing__campaign` | 2 / 0 | no, unlisted until supported |
+| `task_config` | `task_config_type=aind_ephys_spikesorting__campaign` | `aind_ephys_spikesorting__campaign` | 3 / 0 | no, unlisted until supported |
+| `task_config` | `task_config_type=mesh_lod_generation__campaign` | `mesh_lod_generation__campaign` | 0 / 0 | no, unlisted until supported |
+| `task_config` | `task_config_type=memodel_validation__campaign` | `memodel_validation__campaign` | 0 / 0 (new type) | no, unlisted until supported |
+| `task_config` | `task_config_type=em_cell_mesh_conversion__config` | `em_cell_mesh_conversion__config` | 4 / 10 | no, unlisted until supported |
 | `simulation_campaign` | simulated entity `circuit`, `scale=system` | `simulation_campaign__circuit` | | yes, with no type in the web app (Brain systems is disabled) |
-| `task_config` | `task_config_type=circuit_simulation__campaign` | | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` |
-| `task_config` | `task_config_type=ion_channel_simulation__campaign` | | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` |
+| `task_config` | `task_config_type=circuit_simulation__campaign` | | 0 / 0 | no, unlisted |
+| `task_config` | `task_config_type=ion_channel_simulation__campaign` | | 0 / 0 | no, unlisted |
 | `task_config` | the `__config` children of a campaign type, e.g. `memodel_build__config` | | | no, scan coordinates of a campaign |
 | `simulation_campaign` | simulated entity `emodel`, `single_neuron_synaptome` or `task_config` | | 3 / 3 | no, data errors |
 

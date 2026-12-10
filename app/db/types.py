@@ -241,43 +241,6 @@ class WorkflowType(StrEnum):
     simulation_campaign__ion_channel_model = auto()
 
 
-# Lets the classification test tell a deliberately hidden type from a new unclassified one.
-UNLISTED_TASK_CONFIG_TYPES: frozenset[TaskConfigType] = frozenset(
-    {
-        TaskConfigType.circuit_simulation__campaign,
-        TaskConfigType.ion_channel_simulation__campaign,
-        TaskConfigType.aind_ephys_preprocessing__campaign,
-        TaskConfigType.aind_ephys_spikesorting__campaign,
-        TaskConfigType.mesh_lod_generation__campaign,
-        TaskConfigType.memodel_validation__campaign,
-        TaskConfigType.em_cell_mesh_conversion__config,
-    }
-)
-
-
-def get_workflow_candidate_task_config_types() -> set[TaskConfigType]:
-    """Return the task config types that represent a workflow run.
-
-    They are the campaign types, and the config types of the workflows without campaign type.
-
-    Example:
-        >>> TaskConfigType.em_cell_mesh_conversion__config in (
-        ...     get_workflow_candidate_task_config_types()
-        ... )
-        True
-    """
-    campaign_suffix, config_suffix = "__campaign", "__config"
-    campaign_prefixes = {
-        t.removesuffix(campaign_suffix) for t in TaskConfigType if t.endswith(campaign_suffix)
-    }
-    return {
-        t
-        for t in TaskConfigType
-        if t.endswith(campaign_suffix)
-        or (t.endswith(config_suffix) and t.removesuffix(config_suffix) not in campaign_prefixes)
-    }
-
-
 class TaskActivityType(StrEnum):
     """Task activity types."""
 

@@ -15,11 +15,9 @@ from app.db.model import (
     Workflow,
 )
 from app.db.types import (
-    UNLISTED_TASK_CONFIG_TYPES,
     EntityLifecycleStatus,
     TaskConfigType,
     WorkflowType,
-    get_workflow_candidate_task_config_types,
 )
 
 from .utils import (
@@ -34,6 +32,38 @@ ROUTE = "/entity/workflow"
 SIMULATION_PREFIX = "simulation_campaign__"
 BASE_DATE = datetime(2026, 1, 1, tzinfo=UTC)
 
+# The task config types representing a workflow run, deliberately not listed yet.
+UNLISTED_TASK_CONFIG_TYPES = {
+    TaskConfigType.circuit_simulation__campaign,
+    TaskConfigType.ion_channel_simulation__campaign,
+    TaskConfigType.aind_ephys_preprocessing__campaign,
+    TaskConfigType.aind_ephys_spikesorting__campaign,
+    TaskConfigType.mesh_lod_generation__campaign,
+    TaskConfigType.memodel_validation__campaign,
+    TaskConfigType.em_cell_mesh_conversion__config,
+}
+# The task config types of the children of a campaign, never listed.
+CAMPAIGN_CHILD_TASK_CONFIG_TYPES = {
+    TaskConfigType.circuit_simulation__config,
+    TaskConfigType.circuit_extraction__config,
+    TaskConfigType.ion_channel_modeling__config,
+    TaskConfigType.skeletonization__config,
+    TaskConfigType.ion_channel_simulation__config,
+    TaskConfigType.em_synapse_mapping__config,
+    TaskConfigType.aind_ephys_preprocessing__config,
+    TaskConfigType.aind_ephys_spikesorting__config,
+    TaskConfigType.extracellular_recording_weights_calculation__config,
+    TaskConfigType.mesh_lod_generation__config,
+    TaskConfigType.efeature_extraction__config,
+    TaskConfigType.emodel_optimization__config,
+    TaskConfigType.optimized_emodel_analysis_validation__config,
+    TaskConfigType.circuit_synaptic_physiology_assignment__config,
+    TaskConfigType.circuit_simplification__config,
+    TaskConfigType.circuit_single_build__config,
+    TaskConfigType.memodel_build__config,
+    TaskConfigType.memodel_validation__config,
+}
+
 
 def _workflow_task_config_types() -> set[TaskConfigType]:
     return {TaskConfigType(t) for t in WorkflowType if not t.startswith(SIMULATION_PREFIX)}
@@ -43,11 +73,15 @@ def _facet_id(prefix: str, value: str) -> str:
     return str(uuid.uuid5(settings.UUID_NAMESPACE, f"{prefix}/{value}"))
 
 
-def test_workflow_types_are_classified():
-    candidates = get_workflow_candidate_task_config_types()
-    listed = _workflow_task_config_types()
-    assert listed.isdisjoint(UNLISTED_TASK_CONFIG_TYPES)
-    assert candidates == listed | UNLISTED_TASK_CONFIG_TYPES
+def test_task_config_types_are_classified():
+    """Fail when a new task config type isn't listed, unlisted or a campaign child."""
+    groups = [
+        _workflow_task_config_types(),
+        UNLISTED_TASK_CONFIG_TYPES,
+        CAMPAIGN_CHILD_TASK_CONFIG_TYPES,
+    ]
+    assert sum(len(group) for group in groups) == len(TaskConfigType)
+    assert set().union(*groups) == set(TaskConfigType)
 
 
 def test_workflow_types_of_simulation_campaigns():
@@ -56,14 +90,6 @@ def test_workflow_types_of_simulation_campaigns():
         "simulation_campaign__memodel",
         "simulation_campaign__ion_channel_model",
     }
-
-
-def test_candidates_exclude_configs_of_campaigns():
-    candidates = get_workflow_candidate_task_config_types()
-    assert TaskConfigType.em_cell_mesh_conversion__config in candidates
-    assert TaskConfigType.memodel_build__campaign in candidates
-    assert TaskConfigType.memodel_build__config not in candidates
-    assert all(t.endswith("__campaign") for t in candidates - {"em_cell_mesh_conversion__config"})
 
 
 def test_workflow_not_in_metadata():

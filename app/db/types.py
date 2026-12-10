@@ -462,6 +462,14 @@ class ValidationStatus(StrEnum):
     error = auto()
 
 
+class ValidationOutcome(StrEnum):
+    """Outcome of the validation of an entity, derived from its validation results."""
+
+    not_validated = auto()
+    passed = auto()
+    failed = auto()
+
+
 class ActivityStatus(StrEnum):
     created = auto()
     pending = auto()

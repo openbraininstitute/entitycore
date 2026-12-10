@@ -13,6 +13,7 @@ from app.schemas.entity import EntityCreate, EntityReadWoutAssets, NestedEntityR
 from app.schemas.memodel_calibration_result import NestedMEModelCalibrationResultRead
 from app.schemas.species import SpeciesStrainCreateMixin, SpeciesStrainReadMixin
 from app.schemas.utils import make_update_schema
+from app.schemas.validation import ValidationOutcomeReadMixin
 
 
 class MEModelBaseMixin(NameDescriptionMixin):
@@ -20,7 +21,7 @@ class MEModelBaseMixin(NameDescriptionMixin):
 
 
 # To be used by entities who reference MEModel
-class NestedMEModel(MEModelBaseMixin, NestedEntityRead):
+class NestedMEModel(MEModelBaseMixin, ValidationOutcomeReadMixin, NestedEntityRead):
     mtypes: list[MTypeClassRead] | None
     etypes: list[ETypeClassRead] | None
 
@@ -46,6 +47,7 @@ MEModelAdminUpdate = make_update_schema(
 
 class MEModelRead(
     MEModelBaseMixin,
+    ValidationOutcomeReadMixin,
     EntityReadWoutAssets,
     BrainRegionReadMixin,
     SpeciesStrainReadMixin,

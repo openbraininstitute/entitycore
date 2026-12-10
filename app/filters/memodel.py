@@ -13,6 +13,7 @@ from app.filters.common import (
     NameFilterMixin,
     NestedETypeClassFilter,
     NestedMTypeClassFilter,
+    ValidationOutcomeFilterMixin,
 )
 from app.filters.emodel import NestedEModelFilter
 from app.filters.entity import EntityFilterMixin, NestedDerivationFilter
@@ -28,6 +29,7 @@ class NestedMEModelMorphologyFilter(NestedCellMorphologyFilter):
 class NestedMEModelFilter(
     IdFilterMixin,
     NameFilterMixin,
+    ValidationOutcomeFilterMixin,
     CustomFilter,
 ):
     validation_status: ValidationStatus | None = None
@@ -48,6 +50,7 @@ class MEModelFilter(
     ETypeClassFilterMixin,
     BrainRegionFilterMixin,
     ILikeSearchFilterMixin,
+    ValidationOutcomeFilterMixin,
     CustomFilter,
 ):
     morphology: NestedMEModelMorphologyFilter | None = None

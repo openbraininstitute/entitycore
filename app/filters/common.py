@@ -9,7 +9,7 @@ from app.db.model import (
     ETypeClass,
     MTypeClass,
 )
-from app.db.types import AgentType
+from app.db.types import AgentType, ValidationOutcome
 from app.filters.base import ILIKE_SEARCH_FIELD_NAME, ILIKE_SEARCH_FIELDS, CustomFilter
 
 
@@ -128,3 +128,10 @@ class MTypeClassFilterMixin:
 
 class ETypeClassFilterMixin:
     etype: NestedETypeClassFilter | None = None
+
+
+class ValidationOutcomeFilterMixin:
+    """Filter by validation outcome, for the models with `ValidatableEntityMixin`."""
+
+    validation_outcome: ValidationOutcome | None = None
+    validation_outcome__in: list[ValidationOutcome] | None = None

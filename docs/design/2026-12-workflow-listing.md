@@ -17,7 +17,7 @@ A workflow run is represented by one of two entities:
 
 ### In scope
 
-- `TaskConfig`s whose type is a `__campaign` type, and the `__config` types of workflows without a campaign type (today only `em_cell_mesh_conversion__config`, a run without scan).
+- `TaskConfig`s whose type is a `__campaign` type, and the `__config` types of workflows without a campaign type (today only `em_cell_mesh_conversion__config`, a run without scan), restricted to the types the web app supports (see Workflow type).
 - `SimulationCampaign`s of a circuit, an ME-model or an ion channel model.
 
 ### Excluded
@@ -47,7 +47,10 @@ Each row has a `workflow_type`, which the client maps to a category and a type:
 
 The values are built from existing enum values, so entitycore doesn't own any frontend naming. The circuit simulations are further split by the scale of the circuit, returned as a separate `scale` field and filter: putting it into the workflow type would add one value per scale for no gain, since `scale__in` already selects them.
 
-The visible types are an explicit allowlist, the `WorkflowType` enum, and the endpoint returns only rows of these types. A new `TaskConfigType` is therefore not visible until it's added to `WorkflowType`, so that a workflow doesn't appear on the page before the web app can handle it. The candidate task config types that are deliberately not listed are kept in `UNLISTED_TASK_CONFIG_TYPES`. A test fails when a candidate type is in neither set, so that every new type is classified when it's added. Initially, `circuit_simulation__campaign` and `ion_channel_simulation__campaign` are not listed: the simulations use `SimulationCampaign`, and these types have no rows.
+The visible types are an explicit allowlist, the `WorkflowType` enum, and the endpoint returns only rows of these types. A new `TaskConfigType` is therefore not visible until it's added to `WorkflowType`, so that a workflow doesn't appear on the page before the web app can handle it. The candidate task config types that are deliberately not listed are kept in `UNLISTED_TASK_CONFIG_TYPES`. A test fails when a candidate type is in neither set, so that every new type is classified when it's added. Initially, the unlisted types are:
+
+- `circuit_simulation__campaign` and `ion_channel_simulation__campaign`: the simulations use `SimulationCampaign`, and these types have no rows.
+- `aind_ephys_preprocessing__campaign`, `aind_ephys_spikesorting__campaign`, `mesh_lod_generation__campaign`, `memodel_validation__campaign` and `em_cell_mesh_conversion__config`: the web app has no type for them yet. Each is moved to `WorkflowType` when the web app supports it.
 
 ### Mapping of the workflows of the web app
 
@@ -84,11 +87,11 @@ Types without a matching type in the web app:
 
 | Entity type | Classification in entitycore | `workflow_type` | Rows (staging / production) | Listed |
 |---|---|---|---|---|
-| `task_config` | `task_config_type=aind_ephys_preprocessing__campaign` | `aind_ephys_preprocessing__campaign` | 2 / 0 | yes (see Open questions) |
-| `task_config` | `task_config_type=aind_ephys_spikesorting__campaign` | `aind_ephys_spikesorting__campaign` | 3 / 0 | yes (see Open questions) |
-| `task_config` | `task_config_type=mesh_lod_generation__campaign` | `mesh_lod_generation__campaign` | 0 / 0 | yes (see Open questions) |
-| `task_config` | `task_config_type=memodel_validation__campaign` | `memodel_validation__campaign` | 0 / 0 (new type) | yes (see Open questions) |
-| `task_config` | `task_config_type=em_cell_mesh_conversion__config` | `em_cell_mesh_conversion__config` | 4 / 10 | yes (see Open questions) |
+| `task_config` | `task_config_type=aind_ephys_preprocessing__campaign` | `aind_ephys_preprocessing__campaign` | 2 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
+| `task_config` | `task_config_type=aind_ephys_spikesorting__campaign` | `aind_ephys_spikesorting__campaign` | 3 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
+| `task_config` | `task_config_type=mesh_lod_generation__campaign` | `mesh_lod_generation__campaign` | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
+| `task_config` | `task_config_type=memodel_validation__campaign` | `memodel_validation__campaign` | 0 / 0 (new type) | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
+| `task_config` | `task_config_type=em_cell_mesh_conversion__config` | `em_cell_mesh_conversion__config` | 4 / 10 | no, `UNLISTED_TASK_CONFIG_TYPES` until supported |
 | `simulation_campaign` | simulated entity `circuit`, `scale=system` | `simulation_campaign__circuit` | | yes, with no type in the web app (Brain systems is disabled) |
 | `task_config` | `task_config_type=circuit_simulation__campaign` | | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` |
 | `task_config` | `task_config_type=ion_channel_simulation__campaign` | | 0 / 0 | no, `UNLISTED_TASK_CONFIG_TYPES` |
@@ -153,7 +156,7 @@ The rules, matching what the web app computes today:
 | Config type without campaign | the row itself | the task activities using it |
 | Simulation campaign | the simulations of the campaign | the simulation executions using the simulation |
 
-The status of a child is the status of its latest execution (by creation date). A child without execution is `created`, except a simulation without `sonata_simulation_config` asset, which is `error`: the web app applies this rule today (`getSimulationStatusFromExecutions`), since such a simulation can't run. Whether the child task configs can lack `task_config_generator_id` (the web app then falls back to the config generation activity) is checked against the data before implementing it.
+The status of a child is the status of its latest execution (by creation date). A child without execution is `created`, except a simulation without `sonata_simulation_config` asset, which is `error`: the web app applies this rule today (`getSimulationStatusFromExecutions`), since such a simulation can't run. In production, every child config of a campaign type has `task_config_generator_id`. In staging, 17 of them don't (1 `extracellular_recording_weights_calculation__config`, 8 `efeature_extraction__config`, 8 `circuit_simplification__config`); the web app finds their campaign through the config generation activity, and the status query does the same.
 
 ## Alternatives considered
 
@@ -183,4 +186,3 @@ The status of a child is the status of its latest execution (by creation date). 
 ## Open questions
 
 - Should `circuit_simulation__campaign` and `ion_channel_simulation__campaign` stay unlisted, or be removed from `TaskConfigType`?
-- Should the types without a matching type in the web app (`aind_ephys_preprocessing__campaign`, `aind_ephys_spikesorting__campaign`, `mesh_lod_generation__campaign`, `memodel_validation__campaign`, `em_cell_mesh_conversion__config`) be listed now, or moved to `UNLISTED_TASK_CONFIG_TYPES` until the web app supports them?

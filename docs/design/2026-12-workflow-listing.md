@@ -153,7 +153,7 @@ The rules, matching what the web app computes today:
 | Config type without campaign | the row itself | the task activities using it |
 | Simulation campaign | the simulations of the campaign | the simulation executions using the simulation |
 
-The status of a child is the status of its latest execution, or `created` without execution. The rules are confirmed against the data and the web app before implementing it.
+The status of a child is the status of its latest execution (by creation date). A child without execution is `created`, except a simulation without `sonata_simulation_config` asset, which is `error`: the web app applies this rule today (`getSimulationStatusFromExecutions`), since such a simulation can't run. Whether the child task configs can lack `task_config_generator_id` (the web app then falls back to the config generation activity) is checked against the data before implementing it.
 
 ## Alternatives considered
 

@@ -1,4 +1,4 @@
-from app.db.model import Workflow
+from app.db.model import WorkflowRun
 from app.db.types import CircuitScale, EntityLifecycleStatus, WorkflowType
 from app.filters.base import CustomFilter
 from app.filters.common import (
@@ -11,7 +11,7 @@ from app.filters.common import (
 from app.filters.platform_user import CreatorFilterMixin
 
 
-class WorkflowFilter(
+class WorkflowRunFilter(
     NameFilterMixin,
     IdFilterMixin,
     AuthorizedFilterMixin,
@@ -30,5 +30,5 @@ class WorkflowFilter(
     order_by: list[str] = ["-creation_date"]  # ruff:ignore[mutable-class-default]
 
     class Constants(CustomFilter.Constants):
-        model = Workflow
+        model = WorkflowRun
         ordering_model_fields = ["creation_date", "update_date", "name"]  # ruff:ignore[mutable-class-default]

@@ -218,7 +218,7 @@ class TaskConfigType(StrEnum):
 
 
 class WorkflowType(StrEnum):
-    """Types of the workflows listed by `/entity/workflow`.
+    """Types of the workflows whose runs are listed by `/entity/workflow-run`.
 
     It's the allowlist of the visible types: the task config types of the campaigns, the config
     types without campaign, and the simulation campaigns by type of the simulated entity.

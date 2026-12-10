@@ -36,7 +36,7 @@ Removing the legacy models is a separate change.
 
 ### Endpoint
 
-`GET /entity/workflow`, read-only, with the authorization of the other list endpoints: the public rows and the rows of the project in the headers. There is no admin route. The route is under `/entity` because a workflow isn't a new resource: each row is an existing entity, with its own endpoint for reading, updating and deleting it.
+`GET /entity/workflow-run`, read-only, with the authorization of the other list endpoints: the public rows and the rows of the project in the headers. There is no admin route. The route is under `/entity` because a workflow isn't a new resource: each row is an existing entity, with its own endpoint for reading, updating and deleting it.
 
 ### Workflow type
 
@@ -118,7 +118,7 @@ The facets are `workflow_type`, `scale` and `created_by`. The ids of the facets 
 
 ### Implementation
 
-`Workflow` is a read-only ORM class mapped on a select of `entity`, outer joined with `task_config`, `simulation_campaign`, the simulated entity and its circuit. The name and the description are taken from the table of each type. Mapping a class lets the listing reuse the shared query, filter, facet and authorization code unchanged. The select isn't part of the metadata, so it needs no migration.
+`WorkflowRun` is a read-only ORM class mapped on a select of `entity`, outer joined with `task_config`, `simulation_campaign`, the simulated entity and its circuit. The name and the description are taken from the table of each type. Mapping a class lets the listing reuse the shared query, filter, facet and authorization code unchanged. The select isn't part of the metadata, so it needs no migration.
 
 ```mermaid
 flowchart LR
@@ -126,8 +126,8 @@ flowchart LR
   E -->|LEFT JOIN on id| SC[simulation_campaign]
   SC -->|LEFT JOIN on entity_id| T["entity AS target<br/>(simulated entity)"]
   SC -->|LEFT JOIN on entity_id| C["circuit<br/>(scale)"]
-  E & TC & SC & T & C --> W["Workflow<br/>id, type, workflow_type, task_config_type,<br/>simulated_entity_type, scale, name, description,<br/>lifecycle_status, authorization, dates, created_by, updated_by"]
-  W -->|"workflow_type IN WorkflowType<br/>+ authorization, filters, ordering, facets"| API["GET /entity/workflow"]
+  E & TC & SC & T & C --> W["WorkflowRun<br/>id, type, workflow_type, task_config_type,<br/>simulated_entity_type, scale, name, description,<br/>lifecycle_status, authorization, dates, created_by, updated_by"]
+  W -->|"workflow_type IN WorkflowType<br/>+ authorization, filters, ordering, facets"| API["GET /entity/workflow-run"]
 ```
 
 The computed columns:

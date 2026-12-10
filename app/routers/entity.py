@@ -10,7 +10,7 @@ from app.dependencies.auth import UserContextDep
 from app.dependencies.common import InBrainRegionDep
 from app.dependencies.db import SessionDep
 from app.schemas.entity import EntityCountRead, EntityRead
-from app.service import entity as entity_service, workflow as workflow_service
+from app.service import entity as entity_service, workflow_run as workflow_run_service
 
 router = APIRouter(
     prefix="/entity",
@@ -40,8 +40,8 @@ def count_entities_by_type(
 
 
 router.get(
-    "/workflow",
-    summary="List the workflows",
+    "/workflow-run",
+    summary="List the workflow runs",
     description=(
         "List the workflow runs readable in the project, across their types: the task config "
         "campaigns, the task configs of the workflows without campaign, and the simulation "
@@ -49,7 +49,7 @@ router.get(
         "Legacy workflow entities are not listed. Use `workflow_type__in` and `scale__in` to "
         "select some types, and `with_facets` to count the rows by type and scale."
     ),
-)(workflow_service.read_many)
+)(workflow_run_service.read_many)
 
 
 @router.get("/{id_}")

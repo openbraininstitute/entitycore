@@ -4,7 +4,7 @@ from app.schemas.entity import EntityBaseReadMixin
 from app.schemas.identifiable import IdentifiableRead
 
 
-class WorkflowRead(IdentifiableRead, EntityBaseReadMixin, NameDescriptionMixin):
+class WorkflowRunRead(IdentifiableRead, EntityBaseReadMixin, NameDescriptionMixin):
     """A workflow run: a task config or a simulation campaign."""
 
     type: EntityType

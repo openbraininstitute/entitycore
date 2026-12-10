@@ -2586,8 +2586,8 @@ class ResearchLog(Entity, NameDescriptionVectorMixin):
     __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]
 
 
-def _workflow_select() -> sa.Select:
-    """Return the select of the entities listed as workflows, with their common columns."""
+def _workflow_run_select() -> sa.Select:
+    """Return the select of the entities listed as workflow runs, with their common columns."""
     entity = Entity.__table__
     task_config = TaskConfig.__table__
     simulation_campaign = SimulationCampaign.__table__
@@ -2635,8 +2635,8 @@ def _workflow_select() -> sa.Select:
     )
 
 
-class Workflow(Base):
-    """Read-only view of the entities representing a workflow run, used by `/entity/workflow`.
+class WorkflowRun(Base):
+    """Read-only view of the entities representing a workflow run, used by `/entity/workflow-run`.
 
     It's mapped on a select, not on a table: it isn't in the metadata, and it can't be written.
     The rows are the task configs and the simulation campaigns; the service restricts them to
@@ -2652,8 +2652,8 @@ class Workflow(Base):
         scale (CircuitScale | None): The scale of the simulated circuit, if any.
     """
 
-    __tablename__ = "workflow"
-    __table__ = _workflow_select().subquery("workflow")
+    __tablename__ = "workflow_run"
+    __table__ = _workflow_run_select().subquery("workflow_run")
     __mapper_args__ = {"primary_key": [__table__.c.id]}  # ruff:ignore[mutable-class-default]
 
     id: Mapped[uuid.UUID]
@@ -2674,13 +2674,13 @@ class Workflow(Base):
 
     created_by: Mapped[PlatformUser] = relationship(
         "PlatformUser",
-        primaryjoin=lambda: foreign(Workflow.created_by_id) == PlatformUser.id,
+        primaryjoin=lambda: foreign(WorkflowRun.created_by_id) == PlatformUser.id,
         uselist=False,
         viewonly=True,
     )
     updated_by: Mapped[PlatformUser] = relationship(
         "PlatformUser",
-        primaryjoin=lambda: foreign(Workflow.updated_by_id) == PlatformUser.id,
+        primaryjoin=lambda: foreign(WorkflowRun.updated_by_id) == PlatformUser.id,
         uselist=False,
         viewonly=True,
     )

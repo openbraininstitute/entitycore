@@ -12,7 +12,7 @@ from app.db.model import (
     SimulationCampaign,
     SingleNeuronSimulation,
     TaskConfig,
-    Workflow,
+    WorkflowRun,
 )
 from app.db.types import (
     EntityLifecycleStatus,
@@ -28,7 +28,7 @@ from .utils import (
     assert_request,
 )
 
-ROUTE = "/entity/workflow"
+ROUTE = "/entity/workflow-run"
 SIMULATION_PREFIX = "simulation_campaign__"
 BASE_DATE = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -92,8 +92,8 @@ def test_workflow_types_of_simulation_campaigns():
     }
 
 
-def test_workflow_not_in_metadata():
-    assert "workflow" not in Workflow.metadata.tables
+def test_workflow_run_not_in_metadata():
+    assert "workflow_run" not in WorkflowRun.metadata.tables
 
 
 @pytest.fixture

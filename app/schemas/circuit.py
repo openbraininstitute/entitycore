@@ -14,7 +14,7 @@ class CircuitBaseMixin(NameDescriptionMixin):
 
     number_neurons: int
     number_synapses: int
-    number_connections: int | None
+    number_connections: int | None = None
 
     scale: CircuitScale
     build_category: CircuitBuildCategory

@@ -108,6 +108,115 @@ Each row has:
 
 The client uses `type` and `id` to fetch the details from the endpoint of the entity.
 
+<details>
+<summary>Example: <code>GET /entity/workflow-run?workflow_type__in=memodel_build__campaign&amp;workflow_type__in=simulation_campaign__circuit&amp;order_by=name&amp;page_size=2&amp;with_facets=true</code></summary>
+
+```json
+{
+  "data": [
+    {
+      "name": "memodel-build",
+      "description": "memodel-build description",
+      "authorized_project_id": "ee86d4a0-eaca-48ca-9788-ddc450250b15",
+      "authorized_public": false,
+      "lifecycle_status": "active",
+      "creation_date": "2026-01-01T00:01:00Z",
+      "update_date": "2026-01-01T00:01:00Z",
+      "id": "ca9d3c72-3aab-41ce-a365-c7d8eba0e535",
+      "created_by": {
+        "creation_date": "2026-12-11T13:44:21.918676Z",
+        "update_date": "2026-12-11T13:44:21.918676Z",
+        "pref_label": "John Doe",
+        "id": "00000000-0000-0000-0000-000000000001"
+      },
+      "updated_by": {
+        "creation_date": "2026-12-11T13:44:21.918676Z",
+        "update_date": "2026-12-11T13:44:21.918676Z",
+        "pref_label": "John Doe",
+        "id": "00000000-0000-0000-0000-000000000001"
+      },
+      "type": "task_config",
+      "workflow_type": "memodel_build__campaign",
+      "task_config_type": "memodel_build__campaign",
+      "simulated_entity_type": null,
+      "scale": null
+    },
+    {
+      "name": "sim-microcircuit",
+      "description": "sim-microcircuit description",
+      "authorized_project_id": "ee86d4a0-eaca-48ca-9788-ddc450250b15",
+      "authorized_public": false,
+      "lifecycle_status": "active",
+      "creation_date": "2026-01-01T00:03:00Z",
+      "update_date": "2026-01-01T00:03:00Z",
+      "id": "207bfba0-58a5-4119-b820-e251db84c970",
+      "created_by": {
+        "creation_date": "2026-12-11T13:44:21.918676Z",
+        "update_date": "2026-12-11T13:44:21.918676Z",
+        "pref_label": "John Doe",
+        "id": "00000000-0000-0000-0000-000000000001"
+      },
+      "updated_by": {
+        "creation_date": "2026-12-11T13:44:21.918676Z",
+        "update_date": "2026-12-11T13:44:21.918676Z",
+        "pref_label": "John Doe",
+        "id": "00000000-0000-0000-0000-000000000001"
+      },
+      "type": "simulation_campaign",
+      "workflow_type": "simulation_campaign__circuit",
+      "task_config_type": null,
+      "simulated_entity_type": "circuit",
+      "scale": "microcircuit"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "page_size": 2,
+    "total_items": 3
+  },
+  "facets": {
+    "workflow_type": [
+      {
+        "id": "5a1cdde0-0ed7-5660-99b6-b7a8feb23122",
+        "label": "memodel_build__campaign",
+        "count": 1,
+        "type": "workflow_type"
+      },
+      {
+        "id": "741b9607-a4ae-573e-8be6-26a9545b101b",
+        "label": "simulation_campaign__circuit",
+        "count": 2,
+        "type": "workflow_type"
+      }
+    ],
+    "scale": [
+      {
+        "id": "289a2097-3561-50b8-81ba-e2386cbe8add",
+        "label": "microcircuit",
+        "count": 1,
+        "type": "scale"
+      },
+      {
+        "id": "420a096a-ec1b-59d3-8f67-8ecbb7a1e3cb",
+        "label": "whole_brain",
+        "count": 1,
+        "type": "scale"
+      }
+    ],
+    "created_by": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "label": "John Doe",
+        "count": 3,
+        "type": "created_by"
+      }
+    ]
+  }
+}
+```
+
+</details>
+
 ### Filters, ordering and facets
 
 The filters are the ones the web app sends to the per-type endpoints today, so that the same table works with the new endpoint: `id`, `name` (equal, in, ilike), `ilike_search` on name and description, `lifecycle_status`, `created_by` and `updated_by`, `authorized_public`, `authorized_project_id`, the creation and update dates, plus `workflow_type` and `scale` (equal and in). A filter on several workflow types returns the rows of any of them, so a category is selected with one request.

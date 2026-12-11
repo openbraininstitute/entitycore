@@ -37,7 +37,7 @@ def read_many(
     filter_model: FilterDep[WorkflowRunFilter],
     facets: FacetsDep,
 ) -> ListResponse[WorkflowRunRead]:
-    """Return the workflow runs readable in the project, across the types in `WorkflowType`."""
+    """List the task config campaigns and simulation campaigns, excluding legacy types."""
     facet_keys = ["workflow_type", "scale", "created_by"]
     filter_keys = [*facet_keys, "updated_by"]
     name_to_facet_query_params, join_specs, aliases = query_params_factory(

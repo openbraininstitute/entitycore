@@ -39,17 +39,7 @@ def count_entities_by_type(
     )
 
 
-router.get(
-    "/workflow-run",
-    summary="List the workflow runs",
-    description=(
-        "List the workflow runs readable in the project, across their types: the task config "
-        "campaigns, the task configs of the workflows without campaign, and the simulation "
-        "campaigns of circuits, ME-models and ion channel models. "
-        "Legacy workflow entities are not listed. Use `workflow_type__in` and `scale__in` to "
-        "select some types, and `with_facets` to count the rows by type and scale."
-    ),
-)(workflow_run_service.read_many)
+router.get("/workflow-run", summary="List the workflow runs")(workflow_run_service.read_many)
 
 
 @router.get("/{id_}")

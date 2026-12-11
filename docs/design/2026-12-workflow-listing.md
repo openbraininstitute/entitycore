@@ -166,7 +166,7 @@ The status of a child is the status of its latest execution (by creation date). 
 - **The scale in the workflow type** (e.g. `simulation_campaign__circuit__microcircuit`). It saves one parameter but adds a value per scale; the separate `scale` filter and facet give the same selections and counts.
 - **A list of hidden types instead of an allowlist.** New workflow types would be visible as soon as they have rows, possibly before the web app supports them.
 - **Facet ids as strings.** It changes the facet schema of every endpoint; deterministic UUIDs keep it.
-- **A database view.** It needs a migration for every change of the query, and to be excluded from autogenerate. It remains the fallback if the mapped select can't be used.
+- **A database view.** PostgreSQL inlines a view into the query, so the plan is the same as with the mapped select. It would only help if shared code needed a real table, or if the listing had to be queried outside the app, and it needs a migration for every change of the query. A materialized view would return stale rows until refreshed.
 - **Keeping the execution status in the web app.** It costs several requests per row and page, which the "All" table would make worse.
 
 ## Consequences

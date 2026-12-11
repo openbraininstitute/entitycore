@@ -1,0 +1,496 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert
+
+from app.config import settings
+from app.db.model import (
+    Circuit,
+    Entity,
+    PlatformUser,
+    SimulationCampaign,
+    SingleNeuronSimulation,
+    TaskConfig,
+    WorkflowRun,
+)
+from app.db.types import (
+    CircuitScale,
+    EntityLifecycleStatus,
+    TaskConfigType,
+    WorkflowType,
+)
+
+from .utils import (
+    PROJECT_ID,
+    UNRELATED_PROJECT_ID,
+    USER_SUB_ID_2,
+    add_db,
+    assert_request,
+)
+
+ROUTE = "/entity/workflow-run"
+SIMULATION_PREFIX = "simulation_campaign__"
+BASE_DATE = datetime(2026, 1, 1, tzinfo=UTC)
+
+# The task config types representing a workflow run, deliberately not listed yet.
+UNLISTED_TASK_CONFIG_TYPES = {
+    TaskConfigType.circuit_simulation__campaign,
+    TaskConfigType.ion_channel_simulation__campaign,
+    TaskConfigType.aind_ephys_preprocessing__campaign,
+    TaskConfigType.aind_ephys_spikesorting__campaign,
+    TaskConfigType.mesh_lod_generation__campaign,
+    TaskConfigType.memodel_validation__campaign,
+    TaskConfigType.em_cell_mesh_conversion__config,
+}
+# The task config types of the children of a campaign, never listed.
+CAMPAIGN_CHILD_TASK_CONFIG_TYPES = {
+    TaskConfigType.circuit_simulation__config,
+    TaskConfigType.circuit_extraction__config,
+    TaskConfigType.ion_channel_modeling__config,
+    TaskConfigType.skeletonization__config,
+    TaskConfigType.ion_channel_simulation__config,
+    TaskConfigType.em_synapse_mapping__config,
+    TaskConfigType.aind_ephys_preprocessing__config,
+    TaskConfigType.aind_ephys_spikesorting__config,
+    TaskConfigType.extracellular_recording_weights_calculation__config,
+    TaskConfigType.mesh_lod_generation__config,
+    TaskConfigType.efeature_extraction__config,
+    TaskConfigType.emodel_optimization__config,
+    TaskConfigType.optimized_emodel_analysis_validation__config,
+    TaskConfigType.circuit_synaptic_physiology_assignment__config,
+    TaskConfigType.circuit_simplification__config,
+    TaskConfigType.circuit_single_build__config,
+    TaskConfigType.memodel_build__config,
+    TaskConfigType.memodel_validation__config,
+}
+# The scales of the circuit simulations deliberately not listed yet.
+UNLISTED_CIRCUIT_SCALES = {CircuitScale.system}
+
+
+def _workflow_task_config_types() -> set[TaskConfigType]:
+    return {TaskConfigType(t) for t in WorkflowType if not t.startswith(SIMULATION_PREFIX)}
+
+
+def _facet_id(prefix: str, value: str) -> str:
+    return str(uuid.uuid5(settings.UUID_NAMESPACE, f"{prefix}/{value}"))
+
+
+def test_task_config_types_are_classified():
+    """Fail when a new task config type isn't listed, unlisted or a campaign child."""
+    groups = [
+        _workflow_task_config_types(),
+        UNLISTED_TASK_CONFIG_TYPES,
+        CAMPAIGN_CHILD_TASK_CONFIG_TYPES,
+    ]
+    assert sum(len(group) for group in groups) == len(TaskConfigType)
+    assert set().union(*groups) == set(TaskConfigType)
+
+
+def test_workflow_types_of_simulation_campaigns():
+    assert {t for t in WorkflowType if t.startswith(SIMULATION_PREFIX)} == {
+        "simulation_campaign__memodel",
+        "simulation_campaign__ion_channel_model",
+        *(
+            f"simulation_campaign__circuit__{scale}"
+            for scale in set(CircuitScale) - UNLISTED_CIRCUIT_SCALES
+        ),
+    }
+
+
+def test_workflow_run_not_in_metadata():
+    assert "workflow_run" not in WorkflowRun.metadata.tables
+
+
+@pytest.fixture
+def user_2_id(db):
+    uid = uuid.UUID(USER_SUB_ID_2)
+    db.execute(
+        insert(PlatformUser).values(id=uid, pref_label="other user").on_conflict_do_nothing()
+    )
+    db.flush()
+    return uid
+
+
+def _auth(user_id, *, minutes, project_id=PROJECT_ID, public=False):
+    return {
+        "created_by_id": user_id,
+        "updated_by_id": user_id,
+        "authorized_project_id": project_id,
+        "authorized_public": public,
+        "creation_date": BASE_DATE + timedelta(minutes=minutes),
+        "update_date": BASE_DATE + timedelta(minutes=minutes),
+    }
+
+
+@pytest.fixture
+def add_task_config(db, user_id):
+    def _add(name, task_config_type, *, minutes=0, **kwargs):
+        return add_db(
+            db,
+            TaskConfig(
+                name=name,
+                description=f"{name} description",
+                task_config_type=task_config_type,
+                meta={},
+                **_auth(kwargs.pop("created_by_id", user_id), minutes=minutes, **kwargs),
+            ),
+        ).id
+
+    return _add
+
+
+@pytest.fixture
+def add_simulation_campaign(db, user_id):
+    def _add(name, entity_id, *, minutes=0, **kwargs):
+        return add_db(
+            db,
+            SimulationCampaign(
+                name=name,
+                description=f"{name} description",
+                entity_id=entity_id,
+                **_auth(kwargs.pop("created_by_id", user_id), minutes=minutes, **kwargs),
+            ),
+        ).id
+
+    return _add
+
+
+@pytest.fixture
+def workflows(
+    db,
+    user_id,
+    user_2_id,
+    circuit,
+    root_circuit,
+    memodel_id,
+    ion_channel_model_id,
+    emodel_id,
+    brain_region_id,
+    ion_channel_modeling_campaign_id,
+    add_task_config,
+    add_simulation_campaign,
+):
+    """Create the workflows, and other entities that must not be listed.
+
+    The listed ones are returned by name, ordered by creation date.
+    """
+    listed = {
+        "memodel-build": add_task_config(
+            "memodel-build", TaskConfigType.memodel_build__campaign, minutes=1
+        ),
+        "mesh-extraction": add_task_config(
+            "mesh-extraction",
+            TaskConfigType.circuit_extraction__campaign,
+            minutes=2,
+            created_by_id=user_2_id,
+        ),
+        "sim-microcircuit": add_simulation_campaign("sim-microcircuit", circuit.id, minutes=3),
+        "sim-whole-brain": add_simulation_campaign(
+            "sim-whole-brain", root_circuit.id, minutes=4, public=True
+        ),
+        "sim-memodel": add_simulation_campaign("sim-memodel", memodel_id, minutes=5),
+        "sim-ion-channel": add_simulation_campaign(
+            "sim-ion-channel", ion_channel_model_id, minutes=6
+        ),
+    }
+    # child config, unlisted types, invalid simulated entity type, legacy entity
+    add_task_config("memodel-build-config", TaskConfigType.memodel_build__config, minutes=7)
+    add_task_config("circuit-sim", TaskConfigType.circuit_simulation__campaign, minutes=8)
+    add_task_config("mesh-conversion", TaskConfigType.em_cell_mesh_conversion__config, minutes=8)
+    add_simulation_campaign("sim-emodel", emodel_id, minutes=9)
+    add_db(
+        db,
+        SingleNeuronSimulation(
+            name="legacy",
+            description="legacy",
+            seed=1,
+            me_model_id=memodel_id,
+            brain_region_id=brain_region_id,
+            **_auth(user_id, minutes=10),
+        ),
+    )
+    assert ion_channel_modeling_campaign_id
+    return {name: str(id_) for name, id_ in listed.items()}
+
+
+def _names(data):
+    return [row["name"] for row in data]
+
+
+def test_read_many(client, workflows, user_id):
+    response = assert_request(client.get, url=ROUTE).json()
+    assert response["pagination"] == {"page": 1, "page_size": 30, "total_items": 6}
+    assert response["facets"] is None
+    data = response["data"]
+    assert _names(data) == list(reversed(workflows))
+
+    rows = {row["name"]: row for row in data}
+    assert rows["memodel-build"] == {
+        "id": workflows["memodel-build"],
+        "type": "task_config",
+        "workflow_type": "memodel_build__campaign",
+        "task_config_type": "memodel_build__campaign",
+        "simulated_entity_type": None,
+        "scale": None,
+        "name": "memodel-build",
+        "description": "memodel-build description",
+        "lifecycle_status": "active",
+        "authorized_project_id": PROJECT_ID,
+        "authorized_public": False,
+        "creation_date": "2026-01-01T00:01:00Z",
+        "update_date": "2026-01-01T00:01:00Z",
+        "created_by": rows["memodel-build"]["created_by"],
+        "updated_by": rows["memodel-build"]["updated_by"],
+    }
+    assert rows["memodel-build"]["created_by"]["id"] == str(user_id)
+    assert rows["memodel-build"]["updated_by"]["id"] == str(user_id)
+    assert rows["mesh-extraction"]["workflow_type"] == "circuit_extraction__campaign"
+    assert rows["mesh-extraction"]["created_by"]["pref_label"] == "other user"
+
+    sim = rows["sim-microcircuit"]
+    assert sim["type"] == "simulation_campaign"
+    assert sim["workflow_type"] == "simulation_campaign__circuit__microcircuit"
+    assert sim["task_config_type"] is None
+    assert sim["simulated_entity_type"] == "circuit"
+    assert sim["scale"] == "microcircuit"
+    assert sim["description"] == "sim-microcircuit description"
+    assert rows["sim-whole-brain"]["workflow_type"] == "simulation_campaign__circuit__whole_brain"
+    assert rows["sim-whole-brain"]["scale"] == "whole_brain"
+    assert rows["sim-memodel"]["workflow_type"] == "simulation_campaign__memodel"
+    assert rows["sim-memodel"]["scale"] is None
+    assert rows["sim-ion-channel"]["workflow_type"] == "simulation_campaign__ion_channel_model"
+    assert rows["sim-ion-channel"]["simulated_entity_type"] == "ion_channel_model"
+
+
+def test_pagination(client, workflows):
+    names = list(reversed(workflows))
+    for page in (1, 2, 3):
+        response = assert_request(
+            client.get, url=ROUTE, params={"page": page, "page_size": 2}
+        ).json()
+        assert _names(response["data"]) == names[(page - 1) * 2 : page * 2]
+        assert response["pagination"]["total_items"] == 6
+
+
+def test_authorization(clients, add_task_config):
+    add_task_config("private-1", TaskConfigType.memodel_build__campaign, minutes=1)
+    add_task_config("public-1", TaskConfigType.memodel_build__campaign, minutes=2, public=True)
+    add_task_config(
+        "private-2",
+        TaskConfigType.memodel_build__campaign,
+        minutes=3,
+        project_id=UNRELATED_PROJECT_ID,
+    )
+    add_task_config(
+        "public-2",
+        TaskConfigType.memodel_build__campaign,
+        minutes=4,
+        project_id=UNRELATED_PROJECT_ID,
+        public=True,
+    )
+
+    def names(client, **params):
+        return _names(assert_request(client.get, url=ROUTE, params=params).json()["data"])
+
+    assert names(clients.user_1) == ["public-2", "public-1", "private-1"]
+    assert names(clients.user_2) == ["public-2", "private-2", "public-1"]
+    assert names(clients.no_project) == ["public-2", "public-1"]
+    assert names(clients.user_1, with_facets=True) == ["public-2", "public-1", "private-1"]
+
+    facets = assert_request(clients.no_project.get, url=ROUTE, params={"with_facets": True}).json()[
+        "facets"
+    ]
+    assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
+        ("memodel_build__campaign", 2)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"name": "sim-memodel"}, ["sim-memodel"]),
+        ({"name__in": ["sim-memodel", "memodel-build"]}, ["sim-memodel", "memodel-build"]),
+        ({"name__ilike": "%memodel%"}, ["sim-memodel", "memodel-build"]),
+        ({"ilike_search": "*extraction desc*"}, ["mesh-extraction"]),
+        ({"ilike_search": "*microcircuit*"}, ["sim-microcircuit"]),
+        ({"workflow_type": "simulation_campaign__memodel"}, ["sim-memodel"]),
+        (
+            {
+                "workflow_type__in": [
+                    "circuit_extraction__campaign",
+                    "simulation_campaign__ion_channel_model",
+                ]
+            },
+            ["sim-ion-channel", "mesh-extraction"],
+        ),
+        ({"workflow_type": "simulation_campaign__circuit__whole_brain"}, ["sim-whole-brain"]),
+        (
+            {
+                "workflow_type__in": [
+                    "circuit_extraction__campaign",
+                    "simulation_campaign__circuit__microcircuit",
+                ]
+            },
+            ["sim-microcircuit", "mesh-extraction"],
+        ),
+        ({"created_by__pref_label__in": ["other user"]}, ["mesh-extraction"]),
+        ({"created_by__pref_label__ilike": "%other%"}, ["mesh-extraction"]),
+        ({"updated_by__pref_label": "other user"}, ["mesh-extraction"]),
+        ({"authorized_public": True}, ["sim-whole-brain"]),
+        ({"lifecycle_status": "active", "name": "sim-memodel"}, ["sim-memodel"]),
+        ({"lifecycle_status__in": ["draft", "disqualified"]}, []),
+        ({"creation_date__lte": "2026-01-01T00:02:00Z"}, ["mesh-extraction", "memodel-build"]),
+    ],
+)
+@pytest.mark.usefixtures("workflows")
+def test_filtering(client, params, expected):
+    data = assert_request(client.get, url=ROUTE, params=params).json()["data"]
+    assert _names(data) == expected
+
+
+def test_filtering_by_id(client, workflows):
+    ids = [workflows["sim-memodel"], workflows["memodel-build"]]
+    data = assert_request(client.get, url=ROUTE, params={"id__in": ids}).json()["data"]
+    assert _names(data) == ["sim-memodel", "memodel-build"]
+    data = assert_request(client.get, url=ROUTE, params={"id": ids[0]}).json()["data"]
+    assert _names(data) == ["sim-memodel"]
+
+
+def test_unlisted_circuit_scale(db, client, workflows, root_circuit):
+    db.execute(
+        sa.update(Circuit).where(Circuit.id == root_circuit.id).values(scale=CircuitScale.system)
+    )
+    data = assert_request(client.get, url=ROUTE).json()["data"]
+    assert "sim-whole-brain" not in _names(data)
+    assert len(data) == len(workflows) - 1
+
+
+def test_lifecycle_status(db, client, workflows):
+    db.execute(
+        sa.update(Entity)
+        .where(Entity.id == uuid.UUID(workflows["memodel-build"]))
+        .values(lifecycle_status=EntityLifecycleStatus.draft)
+    )
+    data = assert_request(client.get, url=ROUTE, params={"lifecycle_status": "draft"}).json()
+    assert _names(data["data"]) == ["memodel-build"]
+    assert data["data"][0]["lifecycle_status"] == "draft"
+
+
+@pytest.mark.parametrize(
+    ("order_by", "expected"),
+    [
+        (
+            "name",
+            [
+                "memodel-build",
+                "mesh-extraction",
+                "sim-ion-channel",
+                "sim-memodel",
+                "sim-microcircuit",
+                "sim-whole-brain",
+            ],
+        ),
+        (
+            "-name",
+            [
+                "sim-whole-brain",
+                "sim-microcircuit",
+                "sim-memodel",
+                "sim-ion-channel",
+                "mesh-extraction",
+                "memodel-build",
+            ],
+        ),
+        (
+            "creation_date",
+            [
+                "memodel-build",
+                "mesh-extraction",
+                "sim-microcircuit",
+                "sim-whole-brain",
+                "sim-memodel",
+                "sim-ion-channel",
+            ],
+        ),
+        (
+            "-update_date",
+            [
+                "sim-ion-channel",
+                "sim-memodel",
+                "sim-whole-brain",
+                "sim-microcircuit",
+                "mesh-extraction",
+                "memodel-build",
+            ],
+        ),
+    ],
+)
+@pytest.mark.usefixtures("workflows")
+def test_ordering(client, order_by, expected):
+    data = assert_request(client.get, url=ROUTE, params={"order_by": order_by}).json()["data"]
+    assert _names(data) == expected
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"workflow_type": "simulation_campaign__emodel"},
+        {"workflow_type__in": ["memodel_build__config"]},
+        {"workflow_type": "circuit_simulation__campaign"},
+        {"workflow_type": "em_cell_mesh_conversion__config"},
+        {"workflow_type": "simulation_campaign__circuit"},
+        {"workflow_type": "simulation_campaign__circuit__huge"},
+        {"workflow_type": "simulation_campaign__circuit__system"},
+        {"scale": "microcircuit"},
+        {"order_by": "scale"},
+        {"order_by": "workflow_type"},
+    ],
+)
+def test_invalid_params(client, params):
+    assert_request(client.get, url=ROUTE, params=params, expected_status_code=422)
+
+
+@pytest.mark.usefixtures("workflows")
+def test_facets(client, user_id):
+    response = assert_request(client.get, url=ROUTE, params={"with_facets": True}).json()
+    facets = response["facets"]
+    assert set(facets) == {"workflow_type", "created_by"}
+    assert facets["workflow_type"] == [
+        {
+            "id": _facet_id("workflow_type", value),
+            "label": value,
+            "count": 1,
+            "type": "workflow_type",
+        }
+        for value in [
+            "circuit_extraction__campaign",
+            "memodel_build__campaign",
+            "simulation_campaign__circuit__microcircuit",
+            "simulation_campaign__circuit__whole_brain",
+            "simulation_campaign__ion_channel_model",
+            "simulation_campaign__memodel",
+        ]
+    ]
+    assert [(f["id"], f["label"], f["count"]) for f in facets["created_by"]] == [
+        (str(user_id), "jd courcol", 5),
+        (USER_SUB_ID_2, "other user", 1),
+    ]
+
+    # the facets follow the other filters
+    facets = assert_request(
+        client.get, url=ROUTE, params={"with_facets": True, "created_by__pref_label": "other user"}
+    ).json()["facets"]
+    assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
+        ("circuit_extraction__campaign", 1)
+    ]
+    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [("other user", 1)]
+
+
+def test_entity_routes_not_shadowed(client, workflows):
+    entity_id = workflows["memodel-build"]
+    data = assert_request(client.get, url=f"/entity/{entity_id}").json()
+    assert data["id"] == entity_id
+    data = assert_request(client.get, url="/entity/counts", params={"types": ["circuit"]}).json()
+    assert data["circuit"] == 2

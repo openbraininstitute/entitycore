@@ -217,6 +217,36 @@ class TaskConfigType(StrEnum):
     em_cell_mesh_conversion__config = auto()
 
 
+class WorkflowType(StrEnum):
+    """Types of the workflows whose runs are listed by `/entity/workflow-run`.
+
+    It's the allowlist of the visible types: the task config types of the campaigns, the config
+    types without campaign, the simulation campaigns of circuits by scale, and the other
+    simulation campaigns by type of the simulated entity.
+    """
+
+    circuit_extraction__campaign = auto()
+    ion_channel_modeling__campaign = auto()
+    skeletonization__campaign = auto()
+    em_synapse_mapping__campaign = auto()
+    extracellular_recording_weights_calculation__campaign = auto()
+    efeature_extraction__campaign = auto()
+    emodel_optimization__campaign = auto()
+    optimized_emodel_analysis_validation__campaign = auto()
+    circuit_synaptic_physiology_assignment__campaign = auto()
+    circuit_simplification__campaign = auto()
+    circuit_single_build__campaign = auto()
+    memodel_build__campaign = auto()
+    simulation_campaign__circuit__single = auto()
+    simulation_campaign__circuit__pair = auto()
+    simulation_campaign__circuit__small = auto()
+    simulation_campaign__circuit__microcircuit = auto()
+    simulation_campaign__circuit__region = auto()
+    simulation_campaign__circuit__whole_brain = auto()
+    simulation_campaign__memodel = auto()
+    simulation_campaign__ion_channel_model = auto()
+
+
 class TaskActivityType(StrEnum):
     """Task activity types."""
 

@@ -15,6 +15,7 @@ from app.db.model import (
     WorkflowRun,
 )
 from app.db.types import (
+    CircuitScale,
     EntityLifecycleStatus,
     TaskConfigType,
     WorkflowType,
@@ -86,9 +87,9 @@ def test_task_config_types_are_classified():
 
 def test_workflow_types_of_simulation_campaigns():
     assert {t for t in WorkflowType if t.startswith(SIMULATION_PREFIX)} == {
-        "simulation_campaign__circuit",
         "simulation_campaign__memodel",
         "simulation_campaign__ion_channel_model",
+        *(f"simulation_campaign__circuit__{scale}" for scale in CircuitScale),
     }
 
 
@@ -244,11 +245,12 @@ def test_read_many(client, workflows, user_id):
 
     sim = rows["sim-microcircuit"]
     assert sim["type"] == "simulation_campaign"
-    assert sim["workflow_type"] == "simulation_campaign__circuit"
+    assert sim["workflow_type"] == "simulation_campaign__circuit__microcircuit"
     assert sim["task_config_type"] is None
     assert sim["simulated_entity_type"] == "circuit"
     assert sim["scale"] == "microcircuit"
     assert sim["description"] == "sim-microcircuit description"
+    assert rows["sim-whole-brain"]["workflow_type"] == "simulation_campaign__circuit__whole_brain"
     assert rows["sim-whole-brain"]["scale"] == "whole_brain"
     assert rows["sim-memodel"]["workflow_type"] == "simulation_campaign__memodel"
     assert rows["sim-memodel"]["scale"] is None
@@ -317,10 +319,15 @@ def test_authorization(clients, add_task_config):
             },
             ["sim-ion-channel", "mesh-extraction"],
         ),
-        ({"scale": "whole_brain"}, ["sim-whole-brain"]),
+        ({"workflow_type": "simulation_campaign__circuit__whole_brain"}, ["sim-whole-brain"]),
         (
-            {"scale__in": ["microcircuit", "whole_brain"]},
-            ["sim-whole-brain", "sim-microcircuit"],
+            {
+                "workflow_type__in": [
+                    "circuit_extraction__campaign",
+                    "simulation_campaign__circuit__microcircuit",
+                ]
+            },
+            ["sim-microcircuit", "mesh-extraction"],
         ),
         ({"created_by__pref_label__in": ["other user"]}, ["mesh-extraction"]),
         ({"created_by__pref_label__ilike": "%other%"}, ["mesh-extraction"]),
@@ -418,7 +425,8 @@ def test_ordering(client, order_by, expected):
         {"workflow_type__in": ["memodel_build__config"]},
         {"workflow_type": "circuit_simulation__campaign"},
         {"workflow_type": "em_cell_mesh_conversion__config"},
-        {"scale__in": ["huge"]},
+        {"workflow_type": "simulation_campaign__circuit"},
+        {"workflow_type": "simulation_campaign__circuit__huge"},
         {"order_by": "scale"},
         {"order_by": "workflow_type"},
     ],
@@ -431,23 +439,22 @@ def test_invalid_params(client, params):
 def test_facets(client, user_id):
     response = assert_request(client.get, url=ROUTE, params={"with_facets": True}).json()
     facets = response["facets"]
-    assert set(facets) == {"workflow_type", "scale", "created_by"}
-    assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
-        ("circuit_extraction__campaign", 1),
-        ("memodel_build__campaign", 1),
-        ("simulation_campaign__circuit", 2),
-        ("simulation_campaign__ion_channel_model", 1),
-        ("simulation_campaign__memodel", 1),
-    ]
-    assert all(f["id"] == _facet_id("workflow_type", f["label"]) for f in facets["workflow_type"])
-    assert facets["scale"] == [
+    assert set(facets) == {"workflow_type", "created_by"}
+    assert facets["workflow_type"] == [
         {
-            "id": _facet_id("scale", value),
+            "id": _facet_id("workflow_type", value),
             "label": value,
             "count": 1,
-            "type": "scale",
+            "type": "workflow_type",
         }
-        for value in ["microcircuit", "whole_brain"]
+        for value in [
+            "circuit_extraction__campaign",
+            "memodel_build__campaign",
+            "simulation_campaign__circuit__microcircuit",
+            "simulation_campaign__circuit__whole_brain",
+            "simulation_campaign__ion_channel_model",
+            "simulation_campaign__memodel",
+        ]
     ]
     assert [(f["id"], f["label"], f["count"]) for f in facets["created_by"]] == [
         (str(user_id), "jd courcol", 5),
@@ -456,12 +463,12 @@ def test_facets(client, user_id):
 
     # the facets follow the other filters
     facets = assert_request(
-        client.get, url=ROUTE, params={"with_facets": True, "scale": "microcircuit"}
+        client.get, url=ROUTE, params={"with_facets": True, "created_by__pref_label": "other user"}
     ).json()["facets"]
     assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
-        ("simulation_campaign__circuit", 1)
+        ("circuit_extraction__campaign", 1)
     ]
-    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [("jd courcol", 1)]
+    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [("other user", 1)]
 
 
 def test_entity_routes_not_shadowed(client, workflows):

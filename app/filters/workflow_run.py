@@ -1,5 +1,5 @@
 from app.db.model import WorkflowRun
-from app.db.types import CircuitScale, EntityLifecycleStatus, WorkflowType
+from app.db.types import EntityLifecycleStatus, WorkflowType
 from app.filters.base import CustomFilter
 from app.filters.common import (
     AuthorizedFilterMixin,
@@ -24,8 +24,6 @@ class WorkflowRunFilter(
     lifecycle_status__in: list[EntityLifecycleStatus] | None = None
     workflow_type: WorkflowType | None = None
     workflow_type__in: list[WorkflowType] | None = None
-    scale: CircuitScale | None = None
-    scale__in: list[CircuitScale] | None = None
 
     order_by: list[str] = ["-creation_date"]  # ruff:ignore[mutable-class-default]
 

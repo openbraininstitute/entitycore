@@ -175,14 +175,6 @@ class _SpecRegistry:
             join=JoinSpec(join=lambda q: q),
         )
 
-    def spec_scale(self) -> _Spec:
-        value = self._m.scale
-        facet_id = value_to_uuid(prefix="scale", value=value)
-        return _Spec(
-            facet={"id": facet_id, "label": sa.cast(value, sa.String)},
-            join=JoinSpec(join=lambda q: q),
-        )
-
     def spec_morphology(self) -> _Spec:
         a = self._a(CellMorphology, "morphology")
         return _Spec(

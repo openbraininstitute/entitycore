@@ -43,9 +43,10 @@ Removing the legacy models is a separate change.
 Each row has a `workflow_type`, which the client maps to a category and a type:
 
 - the `task_config_type` of a task config, e.g. `circuit_extraction__campaign`;
-- `simulation_campaign__<type of the simulated entity>` for a simulation campaign: `simulation_campaign__circuit`, `simulation_campaign__memodel` or `simulation_campaign__ion_channel_model`.
+- `simulation_campaign__circuit__<scale of the circuit>` for a simulation campaign of a circuit, e.g. `simulation_campaign__circuit__microcircuit`;
+- `simulation_campaign__<type of the simulated entity>` for the other simulation campaigns: `simulation_campaign__memodel` or `simulation_campaign__ion_channel_model`.
 
-The values are built from existing enum values, so entitycore doesn't own any frontend naming. The circuit simulations are further split by the scale of the circuit, returned as a separate `scale` field and filter: putting it into the workflow type would add one value per scale for no gain, since `scale__in` already selects them.
+The values are built from existing enum values, so entitycore doesn't own any frontend naming. Each type of the web app maps to exactly one workflow type, so any selection of types is one `workflow_type__in` filter, and the `workflow_type` facet gives the count of each type. A test checks that there is a workflow type for each `CircuitScale`, so that a new scale isn't silently unlisted.
 
 The visible types are an explicit allowlist, the `WorkflowType` enum, and the endpoint returns only rows of these types. A new `TaskConfigType` is therefore not visible until it's added to `WorkflowType`, so that a workflow doesn't appear on the page before the web app can handle it. A test classifies every `TaskConfigType` explicitly as listed (in `WorkflowType`), unlisted, or the config of a campaign child, and fails when a type is in none or in more than one of these groups, so that every new type is classified when it's added. The classification doesn't rely on the `__campaign` and `__config` suffixes, because nothing enforces that naming. Initially, the unlisted types are:
 
@@ -54,7 +55,7 @@ The visible types are an explicit allowlist, the `WorkflowType` enum, and the en
 
 ### Mapping of the workflows of the web app
 
-The workflows offered by the web app today (category and type, as shown in the table of the Workflows page), how entitycore stores them, and their workflow type. A type is selected with `workflow_type`, plus `scale` for the circuit simulations. "Feature flag" marks the types shown only to some users.
+The workflows offered by the web app today (category and type, as shown in the table of the Workflows page), how entitycore stores them, and their workflow type. A type is selected with `workflow_type`. "Feature flag" marks the types shown only to some users.
 
 | Category | Type in the web app | Entity type | Classification in entitycore | `workflow_type` | Listed |
 |---|---|---|---|---|---|
@@ -68,12 +69,12 @@ The workflows offered by the web app today (category and type, as shown in the t
 | Build | Ion channel (legacy) | `ion_channel_modeling_campaign` | | | no, legacy |
 | Simulate | Ion channel simulation | `simulation_campaign` | simulated entity `ion_channel_model` | `simulation_campaign__ion_channel_model` | yes |
 | Simulate | Single neuron | `simulation_campaign` | simulated entity `memodel` | `simulation_campaign__memodel` | yes |
-| Simulate | Synaptome | `simulation_campaign` | simulated entity `circuit`, `scale=single` | `simulation_campaign__circuit` | yes |
-| Simulate | Paired neurons | `simulation_campaign` | simulated entity `circuit`, `scale=pair` | `simulation_campaign__circuit` | yes |
-| Simulate | Small microcircuit | `simulation_campaign` | simulated entity `circuit`, `scale=small` | `simulation_campaign__circuit` | yes |
-| Simulate | Microcircuit | `simulation_campaign` | simulated entity `circuit`, `scale=microcircuit` | `simulation_campaign__circuit` | yes |
-| Simulate | Brain region (feature flag) | `simulation_campaign` | simulated entity `circuit`, `scale=region` | `simulation_campaign__circuit` | yes |
-| Simulate | Whole brain | `simulation_campaign` | simulated entity `circuit`, `scale=whole_brain` | `simulation_campaign__circuit` | yes |
+| Simulate | Synaptome | `simulation_campaign` | simulated entity `circuit`, `scale=single` | `simulation_campaign__circuit__single` | yes |
+| Simulate | Paired neurons | `simulation_campaign` | simulated entity `circuit`, `scale=pair` | `simulation_campaign__circuit__pair` | yes |
+| Simulate | Small microcircuit | `simulation_campaign` | simulated entity `circuit`, `scale=small` | `simulation_campaign__circuit__small` | yes |
+| Simulate | Microcircuit | `simulation_campaign` | simulated entity `circuit`, `scale=microcircuit` | `simulation_campaign__circuit__microcircuit` | yes |
+| Simulate | Brain region (feature flag) | `simulation_campaign` | simulated entity `circuit`, `scale=region` | `simulation_campaign__circuit__region` | yes |
+| Simulate | Whole brain | `simulation_campaign` | simulated entity `circuit`, `scale=whole_brain` | `simulation_campaign__circuit__whole_brain` | yes |
 | Simulate | Single neuron (legacy) | `single_neuron_simulation` | | | no, legacy |
 | Simulate | Synaptome (legacy) | `single_neuron_synaptome_simulation` | | | no, legacy |
 | Extract | Circuit | `task_config` | `task_config_type=circuit_extraction__campaign` | `circuit_extraction__campaign` | yes |
@@ -92,7 +93,7 @@ Types without a matching type in the web app:
 | `task_config` | `task_config_type=mesh_lod_generation__campaign` | `mesh_lod_generation__campaign` | 0 / 0 | no, unlisted until supported |
 | `task_config` | `task_config_type=memodel_validation__campaign` | `memodel_validation__campaign` | 0 / 0 (new type) | no, unlisted until supported |
 | `task_config` | `task_config_type=em_cell_mesh_conversion__config` | `em_cell_mesh_conversion__config` | 4 / 10 | no, unlisted until supported |
-| `simulation_campaign` | simulated entity `circuit`, `scale=system` | `simulation_campaign__circuit` | | yes, with no type in the web app (Brain systems is disabled) |
+| `simulation_campaign` | simulated entity `circuit`, `scale=system` | `simulation_campaign__circuit__system` | | yes, with no type in the web app (Brain systems is disabled) |
 | `task_config` | `task_config_type=circuit_simulation__campaign` | | 0 / 0 | no, unlisted |
 | `task_config` | `task_config_type=ion_channel_simulation__campaign` | | 0 / 0 | no, unlisted |
 | `task_config` | the `__config` children of a campaign type, e.g. `memodel_build__config` | | | no, scan coordinates of a campaign |
@@ -109,7 +110,7 @@ Each row has:
 The client uses `type` and `id` to fetch the details from the endpoint of the entity.
 
 <details>
-<summary>Example: <code>GET /entity/workflow-run?workflow_type__in=memodel_build__campaign&amp;workflow_type__in=simulation_campaign__circuit&amp;order_by=name&amp;page_size=2&amp;with_facets=true</code></summary>
+<summary>Example: <code>GET /entity/workflow-run?workflow_type__in=memodel_build__campaign&amp;workflow_type__in=simulation_campaign__circuit__microcircuit&amp;workflow_type__in=simulation_campaign__circuit__whole_brain&amp;order_by=name&amp;page_size=2&amp;with_facets=true</code></summary>
 
 ```json
 {
@@ -163,7 +164,7 @@ The client uses `type` and `id` to fetch the details from the endpoint of the en
         "id": "00000000-0000-0000-0000-000000000001"
       },
       "type": "simulation_campaign",
-      "workflow_type": "simulation_campaign__circuit",
+      "workflow_type": "simulation_campaign__circuit__microcircuit",
       "task_config_type": null,
       "simulated_entity_type": "circuit",
       "scale": "microcircuit"
@@ -183,24 +184,16 @@ The client uses `type` and `id` to fetch the details from the endpoint of the en
         "type": "workflow_type"
       },
       {
-        "id": "741b9607-a4ae-573e-8be6-26a9545b101b",
-        "label": "simulation_campaign__circuit",
-        "count": 2,
-        "type": "workflow_type"
-      }
-    ],
-    "scale": [
-      {
-        "id": "289a2097-3561-50b8-81ba-e2386cbe8add",
-        "label": "microcircuit",
+        "id": "4c0988b9-de29-5a07-9edd-e6c8711d8d78",
+        "label": "simulation_campaign__circuit__microcircuit",
         "count": 1,
-        "type": "scale"
+        "type": "workflow_type"
       },
       {
-        "id": "420a096a-ec1b-59d3-8f67-8ecbb7a1e3cb",
-        "label": "whole_brain",
+        "id": "7c345698-4f0e-525c-b194-9f9efa340d30",
+        "label": "simulation_campaign__circuit__whole_brain",
         "count": 1,
-        "type": "scale"
+        "type": "workflow_type"
       }
     ],
     "created_by": [
@@ -219,11 +212,11 @@ The client uses `type` and `id` to fetch the details from the endpoint of the en
 
 ### Filters, ordering and facets
 
-The filters are the ones the web app sends to the per-type endpoints today, so that the same table works with the new endpoint: `id`, `name` (equal, in, ilike), `ilike_search` on name and description, `lifecycle_status`, `created_by` and `updated_by`, `authorized_public`, `authorized_project_id`, the creation and update dates, plus `workflow_type` and `scale` (equal and in). A filter on several workflow types returns the rows of any of them, so a category is selected with one request.
+The filters are the ones the web app sends to the per-type endpoints today, so that the same table works with the new endpoint: `id`, `name` (equal, in, ilike), `ilike_search` on name and description, `lifecycle_status`, `created_by` and `updated_by`, `authorized_public`, `authorized_project_id`, the creation and update dates, plus `workflow_type` (equal and in). A filter on several workflow types returns the rows of any of them, so a category, or any selection of types across categories, is selected with one request.
 
 The ordering is on `name`, `creation_date` (default, descending) or `update_date`.
 
-The facets are `workflow_type`, `scale` and `created_by`. The ids of the facets of `workflow_type` and `scale` are deterministic UUIDv5 built from their value, as for the existing `release_version` facet, so the facet schema doesn't change.
+The facets are `workflow_type` and `created_by`. The ids of the facets of `workflow_type` are deterministic UUIDv5 built from their value, as for the existing `release_version` facet, so the facet schema doesn't change.
 
 ### Implementation
 
@@ -241,7 +234,7 @@ flowchart LR
 
 The computed columns:
 
-- `workflow_type`: `task_config.task_config_type` for a task config, else `'simulation_campaign__' || target.type`.
+- `workflow_type`: `task_config.task_config_type` for a task config, `'simulation_campaign__circuit__' || circuit.scale` for a simulation campaign of a circuit, else `'simulation_campaign__' || target.type`.
 - `name`, `description`: `coalesce(task_config.<column>, simulation_campaign.<column>)`.
 - `simulated_entity_type`: `target.type`; `scale`: `circuit.scale`, null when the simulated entity isn't a circuit.
 
@@ -272,7 +265,7 @@ The status of a child is the status of its latest execution (by creation date). 
 - **A union of one query per type.** Every filter, sort field and facet would have to be written for each part of the union, and adding a type means another branch. The outer joins on `entity` express the same rows with one query, and the shared code applies to it.
 - **Migrating the simulation campaigns to task configs.** It would leave only one table to list, but it means migrating the data and the services writing it, for a listing that the outer join on `entity` already provides. The `Simulation` columns that have no place in `TaskConfig` (e.g. `number_neurons`) are on the simulations, not on the campaigns, so they don't affect the listing.
 - **Separate filters on the entity type and the task config type.** Combined filters are an AND, so they can't select the rows of a task config type together with some simulation campaigns, e.g. a whole category, in one request.
-- **The scale in the workflow type** (e.g. `simulation_campaign__circuit__microcircuit`). It saves one parameter but adds a value per scale; the separate `scale` filter and facet give the same selections and counts.
+- **The scale as a separate filter and facet**, with a single `simulation_campaign__circuit` workflow type. Combined filters are an AND and the scale is null for the other rows, so a scale filter removes every row that isn't a circuit simulation: e.g. the circuit extraction campaigns can't be selected together with the microcircuit simulations. The `scale` field is still returned, for display.
 - **A list of hidden types instead of an allowlist.** New workflow types would be visible as soon as they have rows, possibly before the web app supports them.
 - **Facet ids as strings.** It changes the facet schema of every endpoint; deterministic UUIDs keep it.
 - **A database view.** PostgreSQL inlines a view into the query, so the plan is the same as with the mapped select. It would only help if shared code needed a real table, or if the listing had to be queried outside the app, and it needs a migration for every change of the query. A materialized view would return stale rows until refreshed.
@@ -289,11 +282,11 @@ The status of a child is the status of its latest execution (by creation date). 
   | RDS instance class | db.m7g.2xlarge | db.t4g.medium | |
   | Task configs and simulation campaigns read | 4320 | 16168 | 3186 |
   | Rows of the largest project | 1219 | 2633 | 1219 |
-  | Data, default order | 2.4 | 5.7 | 0.6 |
-  | Data, `order_by=name` | 8.3 | 31.3 | 3.2 |
-  | Count | 6.0 | 27.0 | 2.5 |
-  | Each facet (`workflow_type`, `scale`, `created_by`) | 6.7 to 8.4 | 29.2 to 38.3 | 2.0 to 2.8 |
-  | Total with `with_facets=true` (5 queries) | 31 | 131 | 10 |
+  | Data, default order | 2.4 | 5.4 | 0.5 |
+  | Data, `order_by=name` | 8.7 | 38.8 | 5.0 |
+  | Count | 6.2 | 29.8 | 2.8 |
+  | Each facet (`workflow_type`, `created_by`) | 6.9 to 8.5 | 30.9 to 36.7 | 2.3 to 3.1 |
+  | Total with `with_facets=true` (4 queries) | 24 | 102 | 7 |
 
   Filtering `task_config.task_config_type` inside the select, to drop the child configs before the joins, made no difference on staging and production, and made the default data query slower (2.4 to 6.4 ms in production, 0.6 to 4.1 ms locally), because the planner switched from scanning `entity` by creation date to a hash join on all the task configs. It isn't used. The cost grows with the total number of task configs and simulation campaigns; if it becomes a problem, the workflow type needs to be stored in a column that can be indexed.
 - No change to the existing endpoints and tables.

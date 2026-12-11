@@ -2595,6 +2595,10 @@ def _workflow_run_select() -> sa.Select:
     target = Entity.__table__.alias("workflow_target")
     workflow_type = sa.case(
         (task_config.c.id.is_not(None), sa.cast(task_config.c.task_config_type, String)),
+        (
+            circuit.c.id.is_not(None),
+            sa.literal("simulation_campaign__circuit__", String) + sa.cast(circuit.c.scale, String),
+        ),
         else_=sa.literal("simulation_campaign__", String) + sa.cast(target.c.type, String),
     )
     return (

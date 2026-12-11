@@ -242,7 +242,6 @@ class WorkflowType(StrEnum):
     simulation_campaign__circuit__small = auto()
     simulation_campaign__circuit__microcircuit = auto()
     simulation_campaign__circuit__region = auto()
-    simulation_campaign__circuit__system = auto()
     simulation_campaign__circuit__whole_brain = auto()
     simulation_campaign__memodel = auto()
     simulation_campaign__ion_channel_model = auto()

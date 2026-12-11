@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.config import settings
 from app.db.model import (
+    Circuit,
     Entity,
     PlatformUser,
     SimulationCampaign,
@@ -64,6 +65,8 @@ CAMPAIGN_CHILD_TASK_CONFIG_TYPES = {
     TaskConfigType.memodel_build__config,
     TaskConfigType.memodel_validation__config,
 }
+# The scales of the circuit simulations deliberately not listed yet.
+UNLISTED_CIRCUIT_SCALES = {CircuitScale.system}
 
 
 def _workflow_task_config_types() -> set[TaskConfigType]:
@@ -89,7 +92,10 @@ def test_workflow_types_of_simulation_campaigns():
     assert {t for t in WorkflowType if t.startswith(SIMULATION_PREFIX)} == {
         "simulation_campaign__memodel",
         "simulation_campaign__ion_channel_model",
-        *(f"simulation_campaign__circuit__{scale}" for scale in CircuitScale),
+        *(
+            f"simulation_campaign__circuit__{scale}"
+            for scale in set(CircuitScale) - UNLISTED_CIRCUIT_SCALES
+        ),
     }
 
 
@@ -352,6 +358,15 @@ def test_filtering_by_id(client, workflows):
     assert _names(data) == ["sim-memodel"]
 
 
+def test_unlisted_circuit_scale(db, client, workflows, root_circuit):
+    db.execute(
+        sa.update(Circuit).where(Circuit.id == root_circuit.id).values(scale=CircuitScale.system)
+    )
+    data = assert_request(client.get, url=ROUTE).json()["data"]
+    assert "sim-whole-brain" not in _names(data)
+    assert len(data) == len(workflows) - 1
+
+
 def test_lifecycle_status(db, client, workflows):
     db.execute(
         sa.update(Entity)
@@ -427,6 +442,8 @@ def test_ordering(client, order_by, expected):
         {"workflow_type": "em_cell_mesh_conversion__config"},
         {"workflow_type": "simulation_campaign__circuit"},
         {"workflow_type": "simulation_campaign__circuit__huge"},
+        {"workflow_type": "simulation_campaign__circuit__system"},
+        {"scale": "microcircuit"},
         {"order_by": "scale"},
         {"order_by": "workflow_type"},
     ],

@@ -18,7 +18,7 @@ A workflow run is represented by one of two entities:
 ### In scope
 
 - `TaskConfig`s whose type is a `__campaign` type, and the `__config` types of workflows without a campaign type (today only `em_cell_mesh_conversion__config`, a run without scan), restricted to the types the web app supports (see Workflow type).
-- `SimulationCampaign`s of a circuit, an ME-model or an ion channel model.
+- `SimulationCampaign`s of a circuit, an ME-model or an ion channel model, restricted to the circuit scales the web app supports (see Workflow type).
 
 ### Excluded
 
@@ -46,12 +46,13 @@ Each row has a `workflow_type`, which the client maps to a category and a type:
 - `simulation_campaign__circuit__<scale of the circuit>` for a simulation campaign of a circuit, e.g. `simulation_campaign__circuit__microcircuit`;
 - `simulation_campaign__<type of the simulated entity>` for the other simulation campaigns: `simulation_campaign__memodel` or `simulation_campaign__ion_channel_model`.
 
-The values are built from existing enum values, so entitycore doesn't own any frontend naming. Each type of the web app maps to exactly one workflow type, so any selection of types is one `workflow_type__in` filter, and the `workflow_type` facet gives the count of each type. A test checks that there is a workflow type for each `CircuitScale`, so that a new scale isn't silently unlisted.
+The values are built from existing enum values, so entitycore doesn't own any frontend naming. Each type of the web app maps to exactly one workflow type, so any selection of types is one `workflow_type__in` filter, and the `workflow_type` facet gives the count of each type. A test checks that each `CircuitScale` has a workflow type or is explicitly unlisted, so that a new scale isn't silently unlisted.
 
 The visible types are an explicit allowlist, the `WorkflowType` enum, and the endpoint returns only rows of these types. A new `TaskConfigType` is therefore not visible until it's added to `WorkflowType`, so that a workflow doesn't appear on the page before the web app can handle it. A test classifies every `TaskConfigType` explicitly as listed (in `WorkflowType`), unlisted, or the config of a campaign child, and fails when a type is in none or in more than one of these groups, so that every new type is classified when it's added. The classification doesn't rely on the `__campaign` and `__config` suffixes, because nothing enforces that naming. Initially, the unlisted types are:
 
 - `circuit_simulation__campaign` and `ion_channel_simulation__campaign`: the simulations use `SimulationCampaign`, and these types have no rows.
 - `aind_ephys_preprocessing__campaign`, `aind_ephys_spikesorting__campaign`, `mesh_lod_generation__campaign`, `memodel_validation__campaign` and `em_cell_mesh_conversion__config`: the web app has no type for them yet. Each is moved to `WorkflowType` when the web app supports it.
+- The simulation campaigns of circuits of scale `system`: the web app has no type for them (Brain systems is disabled). `simulation_campaign__circuit__system` is added to `WorkflowType` when the web app supports it.
 
 ### Mapping of the workflows of the web app
 
@@ -93,7 +94,7 @@ Types without a matching type in the web app:
 | `task_config` | `task_config_type=mesh_lod_generation__campaign` | `mesh_lod_generation__campaign` | 0 / 0 | no, unlisted until supported |
 | `task_config` | `task_config_type=memodel_validation__campaign` | `memodel_validation__campaign` | 0 / 0 (new type) | no, unlisted until supported |
 | `task_config` | `task_config_type=em_cell_mesh_conversion__config` | `em_cell_mesh_conversion__config` | 4 / 10 | no, unlisted until supported |
-| `simulation_campaign` | simulated entity `circuit`, `scale=system` | `simulation_campaign__circuit__system` | | yes, with no type in the web app (Brain systems is disabled) |
+| `simulation_campaign` | simulated entity `circuit`, `scale=system` | `simulation_campaign__circuit__system` | 0 / 0 | no, unlisted until supported |
 | `task_config` | `task_config_type=circuit_simulation__campaign` | | 0 / 0 | no, unlisted |
 | `task_config` | `task_config_type=ion_channel_simulation__campaign` | | 0 / 0 | no, unlisted |
 | `task_config` | the `__config` children of a campaign type, e.g. `memodel_build__config` | | | no, scan coordinates of a campaign |

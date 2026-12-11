@@ -1,6 +1,6 @@
 # Listing of the workflows across types
 
-- Status: Draft
+- Status: Accepted
 - Date: 2026-12-10
 - Author: @GianlucaFicarelli
 - Issues:
@@ -282,7 +282,20 @@ The status of a child is the status of its latest execution (by creation date). 
 
 - Simulation campaigns on other entity types are not listed, without error. They should be prevented when created (see Follow-ups).
 - A new workflow type is not listed until it's added to `WorkflowType`.
-- The filters and the ordering on the computed columns (`workflow_type`, `name`) can't use indexes. With about 5000 rows of the listed types in production, this is acceptable.
+- The query reads every task config and simulation campaign, then filters on the computed `workflow_type`. The filters and the ordering on the computed columns (`workflow_type`, `name`) can't use indexes. Measured with `EXPLAIN ANALYZE` on 2026-12-10, for the project with the most rows, median of 5 runs, in ms:
+
+  | | Production | Staging | Local copy |
+  |---|---|---|---|
+  | RDS instance class | db.m7g.2xlarge | db.t4g.medium | |
+  | Task configs and simulation campaigns read | 4320 | 16168 | 3186 |
+  | Rows of the largest project | 1219 | 2633 | 1219 |
+  | Data, default order | 2.4 | 5.7 | 0.6 |
+  | Data, `order_by=name` | 8.3 | 31.3 | 3.2 |
+  | Count | 6.0 | 27.0 | 2.5 |
+  | Each facet (`workflow_type`, `scale`, `created_by`) | 6.7 to 8.4 | 29.2 to 38.3 | 2.0 to 2.8 |
+  | Total with `with_facets=true` (5 queries) | 31 | 131 | 10 |
+
+  Filtering `task_config.task_config_type` inside the select, to drop the child configs before the joins, made no difference on staging and production, and made the default data query slower (2.4 to 6.4 ms in production, 0.6 to 4.1 ms locally), because the planner switched from scanning `entity` by creation date to a hash join on all the task configs. It isn't used. The cost grows with the total number of task configs and simulation campaigns; if it becomes a problem, the workflow type needs to be stored in a column that can be indexed.
 - No change to the existing endpoints and tables.
 
 ## Follow-ups

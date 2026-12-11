@@ -37,7 +37,7 @@ def read_many(
     filter_model: FilterDep[WorkflowRunFilter],
     facets: FacetsDep,
 ) -> ListResponse[WorkflowRunRead]:
-    """List the workflow runs of the types in workflow_type."""
+    """List the workflow runs of the types in `WorkflowType`."""
     facet_keys = ["workflow_type", "created_by"]
     filter_keys = [*facet_keys, "updated_by"]
     name_to_facet_query_params, join_specs, aliases = query_params_factory(

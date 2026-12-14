@@ -109,10 +109,7 @@ def _execution_status_counts(
     counts: dict[uuid.UUID, dict[ActivityStatus, int]] = {}
     for run_id, status, count in db.execute(query):
         counts.setdefault(run_id, {})[status] = count
-    return {
-        run_id: {status: by_status[status] for status in ActivityStatus if status in by_status}
-        for run_id, by_status in counts.items()
-    }
+    return counts
 
 
 def read_many(

@@ -248,7 +248,7 @@ The computed columns:
 
 The table shows the execution status of each run: the number of child configs or simulations by status of their latest execution. The web app computed it with 2 to 4 requests per row. The response has it in `execution_status_counts`, computed with one query per page.
 
-`execution_status_counts` is an object mapping each `ActivityStatus` to the number of children in that status, in the order of `ActivityStatus`; statuses without children are omitted. For example, a simulation campaign with 6 simulations, of which 2 were never executed, 1 is running and 3 ran successfully, has:
+`execution_status_counts` is an object mapping each `ActivityStatus` to the number of children in that status; statuses without children are omitted, and the order of the keys isn't defined. For example, a simulation campaign with 6 simulations, of which 2 were never executed, 1 is running and 3 ran successfully, has:
 
 ```json
 "execution_status_counts": {"created": 2, "running": 1, "done": 3}

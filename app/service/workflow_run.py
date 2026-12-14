@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from sqlalchemy import SQLColumnExpression
 from sqlalchemy.orm import Session, joinedload, raiseload
 
-from app.db.auth import is_public, is_public_or_in_projects
+from app.db.auth import constrain_to_readable_entities_by_project
 from app.db.model import Activity, Asset, Simulation, TaskConfig, Usage, WorkflowRun
 from app.db.types import ActivityStatus, ActivityType, AssetLabel, WorkflowType
 from app.dependencies.auth import UserContextDep
@@ -35,29 +35,21 @@ def _load(query: sa.Select) -> sa.Select:
     )
 
 
-def _is_readable(model: type[TaskConfig | Simulation | Activity], project_id: uuid.UUID | None):
-    if project_id is None:
-        return is_public(model)
-    return is_public_or_in_projects(model, [project_id])
-
-
 def _latest_execution_status(
     child_id: SQLColumnExpression[uuid.UUID],
     activity_type: ActivityType,
     project_id: uuid.UUID | None,
 ) -> sa.ScalarSelect:
-    return (
+    query = (
         sa.select(Activity.status)
         .join(Usage, Usage.usage_activity_id == Activity.id)
-        .where(
-            Usage.usage_entity_id == child_id,
-            Activity.type == activity_type,
-            _is_readable(Activity, project_id),
-        )
+        .where(Usage.usage_entity_id == child_id, Activity.type == activity_type)
         .order_by(Activity.creation_date.desc(), Activity.id.desc())
         .limit(1)
-        .scalar_subquery()
     )
+    return constrain_to_readable_entities_by_project(
+        query=query, project_id=project_id, db_model_class=Activity
+    ).scalar_subquery()
 
 
 def _execution_status_counts(
@@ -75,26 +67,26 @@ def _execution_status_counts(
         Asset.label == AssetLabel.sonata_simulation_config,
         Asset.parent_id.is_(None),
     )
-    children = sa.union_all(
-        sa.select(
-            TaskConfig.task_config_generator_id.label("run_id"),
-            _latest_execution_status(TaskConfig.id, ActivityType.task_activity, project_id).label(
-                "status"
-            ),
-            sa.true().label("can_run"),
-        ).where(
-            TaskConfig.task_config_generator_id.in_(run_ids),
-            _is_readable(TaskConfig, project_id),
+    task_config_children = sa.select(
+        TaskConfig.task_config_generator_id.label("run_id"),
+        _latest_execution_status(TaskConfig.id, ActivityType.task_activity, project_id).label(
+            "status"
         ),
-        sa.select(
-            Simulation.simulation_campaign_id.label("run_id"),
-            _latest_execution_status(
-                Simulation.id, ActivityType.simulation_execution, project_id
-            ).label("status"),
-            has_simulation_config.label("can_run"),
-        ).where(
-            Simulation.simulation_campaign_id.in_(run_ids),
-            _is_readable(Simulation, project_id),
+        sa.true().label("can_run"),
+    ).where(TaskConfig.task_config_generator_id.in_(run_ids))
+    simulation_children = sa.select(
+        Simulation.simulation_campaign_id.label("run_id"),
+        _latest_execution_status(
+            Simulation.id, ActivityType.simulation_execution, project_id
+        ).label("status"),
+        has_simulation_config.label("can_run"),
+    ).where(Simulation.simulation_campaign_id.in_(run_ids))
+    children = sa.union_all(
+        constrain_to_readable_entities_by_project(
+            query=task_config_children, project_id=project_id, db_model_class=TaskConfig
+        ),
+        constrain_to_readable_entities_by_project(
+            query=simulation_children, project_id=project_id, db_model_class=Simulation
         ),
     ).subquery("children")
     query = sa.select(

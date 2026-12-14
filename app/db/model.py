@@ -848,7 +848,7 @@ class EModel(
     seed: Mapped[int] = mapped_column(default=-1)
 
     exemplar_morphology_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey(f"{EntityType.cell_morphology}.id")
+        ForeignKey(f"{EntityType.cell_morphology}.id"), index=True
     )
 
     exemplar_morphology: Mapped[CellMorphology] = relationship(
@@ -877,13 +877,15 @@ class MEModel(
         default=ValidationStatus.created,
     )
 
-    morphology_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{EntityType.cell_morphology}.id"))
+    morphology_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{EntityType.cell_morphology}.id"), index=True
+    )
 
     morphology: Mapped[CellMorphology] = relationship(
         "CellMorphology", foreign_keys=[morphology_id], uselist=False
     )
 
-    emodel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{EntityType.emodel}.id"))
+    emodel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{EntityType.emodel}.id"), index=True)
 
     emodel: Mapped[EModel] = relationship("EModel", foreign_keys=[emodel_id], uselist=False)
 
@@ -2307,10 +2309,10 @@ class AnalysisNotebookExecution(Activity, ExecutionActivityMixin):
 
     id: Mapped[uuid.UUID] = mapped_column(ForeignKey("activity.id"), primary_key=True)
     analysis_notebook_template_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("analysis_notebook_template.id")
+        ForeignKey("analysis_notebook_template.id"), index=True
     )
     analysis_notebook_environment_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("analysis_notebook_environment.id")
+        ForeignKey("analysis_notebook_environment.id"), index=True
     )
 
     analysis_notebook_template: Mapped[AnalysisNotebookTemplate | None] = relationship(
@@ -2468,6 +2470,7 @@ class EntityToTaskConfig(Base):
     task_config_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey(f"{EntityType.task_config}.id", ondelete="CASCADE"),
         primary_key=True,
+        index=True,
     )
 
 
@@ -2529,7 +2532,9 @@ class SimulatableExtracellularRecordingArray(Entity, NameDescriptionVectorMixin)
 
     electrode_type: Mapped[ElectrodeType]
 
-    circuit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{EntityType.circuit}.id"))
+    circuit_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{EntityType.circuit}.id"), index=True
+    )
 
     __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]
 

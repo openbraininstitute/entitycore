@@ -278,6 +278,32 @@ def test_campaign_with_outputs_blocks_once(db, client, em_cell_mesh, morphology_
         assert _exists(db, Entity, item_id)
 
 
+def test_campaign_blocked_by_its_child_config(db, client, em_cell_mesh, morphology_id):
+    campaign_id, config_id, generation_id = _campaign(client, em_cell_mesh.id)
+    _task_activity(
+        client, "skeletonization__execution", used=[config_id], generated=[morphology_id]
+    )
+
+    plan = _plan(client, campaign_id)
+
+    assert _roles(plan) == {campaign_id: "selected"}
+    assert plan["blockers"] == [
+        {
+            "kind": "workflow_input",
+            "item_id": campaign_id,
+            "referrer": {
+                "id": config_id,
+                "type": "task_config",
+                "name": "config",
+                "hidden": False,
+            },
+        }
+    ]
+    for item_id in [campaign_id, config_id]:
+        assert _exists(db, Entity, item_id)
+    assert _exists(db, Activity, generation_id)
+
+
 @pytest.mark.parametrize(("status", "blocked"), [("done", False), ("running", True)])
 def test_mesh_conversion(db, client, em_cell_mesh, status, blocked):
     config_id = _task_config(client, "em_cell_mesh_conversion__config", inputs=[em_cell_mesh.id])

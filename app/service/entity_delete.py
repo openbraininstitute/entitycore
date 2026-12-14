@@ -328,15 +328,22 @@ def _tables_of(rows: Iterable[Entity | Activity]) -> dict[str, Ids]:
     return tables
 
 
-def _workflow_root(sweep: _Sweep, item_id: uuid.UUID) -> uuid.UUID:
-    """Return the campaign of a dropped config or activity, or the item itself."""
+def _workflow_root(sweep: _Sweep, item_id: uuid.UUID, in_set: Ids) -> uuid.UUID:
+    """Return the outermost config outside the set of a dropped config or activity.
+
+    An activity without such a config is its own root.
+    """
     if item_id in sweep.activities:
-        configs = sweep.uses[item_id] & sweep.configs
+        configs = sweep.touches[item_id] & sweep.configs
         if not configs:
             return item_id
         item_id = min(configs)
     seen = set()
-    while (generator := sweep.config_generator.get(item_id)) and item_id not in seen:
+    while (
+        (generator := sweep.config_generator.get(item_id))
+        and generator not in in_set
+        and item_id not in seen
+    ):
         seen.add(item_id)
         item_id = generator
     return item_id
@@ -358,7 +365,7 @@ def _blockers(
     workflows: dict[uuid.UUID, uuid.UUID] = {}
     for item_id in sorted(dropped):
         if used := sweep.uses[item_id] & in_set:
-            workflows.setdefault(_workflow_root(sweep, item_id), min(used))
+            workflows.setdefault(_workflow_root(sweep, item_id, in_set), min(used))
     found.extend(
         (DeleteBlockerKind.workflow_input, item_id, root) for root, item_id in workflows.items()
     )

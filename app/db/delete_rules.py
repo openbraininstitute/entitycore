@@ -204,28 +204,3 @@ def foreign_key_edges() -> tuple[ForeignKeyEdge, ...]:
 
 def edges_by_rule(rule: DeleteRule) -> list[ForeignKeyEdge]:
     return [edge for edge in foreign_key_edges() if DELETE_RULES.get(edge.key) == rule]
-
-
-@functools.cache
-def orm_association_owners() -> tuple[tuple[sa.Column, sa.Column], ...]:
-    """Return the association rows that the ORM deletes itself when their owner is deleted.
-
-    Each pair is (column pointing at the owner, column pointing at the other side). The owner must
-    be deleted before the other side: otherwise the database cascade removes the rows first, and
-    the ORM finds fewer rows than it loaded.
-    """
-    pairs = []
-    for mapper in Base.registry.mappers:
-        for relationship in mapper.relationships:
-            if (
-                relationship.secondary is None
-                or relationship.viewonly
-                or relationship.passive_deletes
-                or relationship.parent is not mapper
-            ):
-                continue
-            owner = [column for _, column in relationship.synchronize_pairs]
-            other = [column for _, column in relationship.secondary_synchronize_pairs or []]
-            if len(owner) == 1 and len(other) == 1:
-                pairs.append((owner[0], other[0]))
-    return tuple(sorted(pairs, key=lambda pair: (pair[0].table.name, pair[0].name)))

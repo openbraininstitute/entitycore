@@ -24,7 +24,6 @@ from app.db.delete_rules import (
     DeleteRule,
     edges_by_rule,
     foreign_key_edges,
-    orm_association_owners,
 )
 from app.db.model import (
     Activity,
@@ -519,7 +518,7 @@ def _pointed_by(db: Session, entities: dict[uuid.UUID, Entity]) -> dict[uuid.UUI
     if len(entities) < 2:  # ruff: ignore[magic-value-comparison]
         return pointed_by
     tables = _tables_of(entities.values())
-    pairs: list[tuple[sa.Column, sa.Column]] = list(orm_association_owners())
+    pairs: list[tuple[sa.Column, sa.Column]] = []
     for edge in foreign_key_edges():
         if edge.referrer is None or edge.target_table not in tables:
             continue

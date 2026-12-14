@@ -1532,6 +1532,7 @@ class IonChannelModelingCampaign(
             "IonChannelRecordingToIonChannelModelingCampaign.ion_channel_modeling_campaign_id"
         ),
         secondary="ion_channel_recording__ion_channel_modeling_campaign",
+        passive_deletes=True,  # rely on PostgreSQL ON DELETE CASCADE to remove association rows
     )
 
     ion_channel_modeling_configs: Mapped[list[IonChannelModelingConfig]] = relationship(
@@ -1839,6 +1840,7 @@ class Simulation(Entity, NameDescriptionVectorMixin):
             "Simulation.id == SimulatableExtracellularRecordingArrayToSimulation.simulation_id"
         ),
         secondary="simulatable_extracellular_recording_array__simulation",
+        passive_deletes=True,  # rely on PostgreSQL ON DELETE CASCADE to remove association rows
     )
 
     __mapper_args__ = {  # ruff:ignore[mutable-class-default]
@@ -2385,6 +2387,7 @@ class SkeletonizationCampaign(
             "EmCellMeshToSkeletonizationCampaign.skeletonization_campaign_id"
         ),
         secondary="em_cell_mesh__skeletonization_campaign",
+        passive_deletes=True,  # rely on PostgreSQL ON DELETE CASCADE to remove association rows
     )
 
     skeletonization_configs: Mapped[list[SkeletonizationConfig]] = relationship(
@@ -2499,6 +2502,7 @@ class TaskConfig(NameDescriptionVectorMixin, Entity):
     inputs: Mapped[list[Entity]] = relationship(
         primaryjoin="TaskConfig.id == EntityToTaskConfig.task_config_id",
         secondary="entity__task_config",
+        passive_deletes=True,  # rely on PostgreSQL ON DELETE CASCADE to remove association rows
     )
 
     __mapper_args__ = {"polymorphic_identity": __tablename__}  # ruff:ignore[mutable-class-default]

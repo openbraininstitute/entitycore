@@ -2,9 +2,11 @@ from app.db.delete_rules import (
     DELETE_RULES,
     EXECUTION_ACTIVITY_TYPES,
     EXECUTION_TASK_ACTIVITY_TYPES,
+    TRACKED_TABLES,
     DeleteRule,
     foreign_key_edges,
 )
+from app.db.model import Base
 from app.db.types import ActivityType, TaskActivityType
 
 NON_EXECUTION_ACTIVITY_TYPES = {
@@ -59,6 +61,23 @@ def test_owned_edges_come_from_entity_tables():
         if DELETE_RULES[edge.key] == DeleteRule.owned:
             assert edge.referrer is not None
             assert edge.referrer.name == "id", edge.key
+
+
+def test_association_relationships_leave_the_rows_to_the_database():
+    """Fail when a relationship would delete association rows the database already cascades.
+
+    The delete removes its rows across several flushes: the ORM would find fewer association rows
+    than it loaded, and refuse the delete.
+    """
+    for mapper in Base.registry.mappers:
+        for relationship in mapper.relationships:
+            if (
+                relationship.secondary is not None
+                and relationship.parent is mapper
+                and not relationship.viewonly
+                and relationship.mapper.class_.__tablename__ in TRACKED_TABLES
+            ):
+                assert relationship.passive_deletes, str(relationship)
 
 
 def test_activity_types_are_classified():

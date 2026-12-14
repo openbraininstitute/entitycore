@@ -307,9 +307,10 @@ def test_authorization(clients, add_task_config):
     ]
 
 
-@pytest.mark.parametrize(
-    ("params", "expected"),
-    [
+@pytest.mark.usefixtures("workflows")
+def test_filtering(client, subtests):
+    # subtests instead of parametrize, to build the workflows fixture once
+    cases = [
         ({"name": "sim-memodel"}, ["sim-memodel"]),
         ({"name__in": ["sim-memodel", "memodel-build"]}, ["sim-memodel", "memodel-build"]),
         ({"name__ilike": "%memodel%"}, ["sim-memodel", "memodel-build"]),
@@ -342,12 +343,11 @@ def test_authorization(clients, add_task_config):
         ({"lifecycle_status": "active", "name": "sim-memodel"}, ["sim-memodel"]),
         ({"lifecycle_status__in": ["draft", "disqualified"]}, []),
         ({"creation_date__lte": "2026-01-01T00:02:00Z"}, ["mesh-extraction", "memodel-build"]),
-    ],
-)
-@pytest.mark.usefixtures("workflows")
-def test_filtering(client, params, expected):
-    data = assert_request(client.get, url=ROUTE, params=params).json()["data"]
-    assert _names(data) == expected
+    ]
+    for params, expected in cases:
+        with subtests.test(params=params):
+            data = assert_request(client.get, url=ROUTE, params=params).json()["data"]
+            assert _names(data) == expected
 
 
 def test_filtering_by_id(client, workflows):
@@ -378,9 +378,10 @@ def test_lifecycle_status(db, client, workflows):
     assert data["data"][0]["lifecycle_status"] == "draft"
 
 
-@pytest.mark.parametrize(
-    ("order_by", "expected"),
-    [
+@pytest.mark.usefixtures("workflows")
+def test_ordering(client, subtests):
+    # subtests instead of parametrize, to build the workflows fixture once
+    cases = [
         (
             "name",
             [
@@ -425,12 +426,11 @@ def test_lifecycle_status(db, client, workflows):
                 "memodel-build",
             ],
         ),
-    ],
-)
-@pytest.mark.usefixtures("workflows")
-def test_ordering(client, order_by, expected):
-    data = assert_request(client.get, url=ROUTE, params={"order_by": order_by}).json()["data"]
-    assert _names(data) == expected
+    ]
+    for order_by, expected in cases:
+        with subtests.test(order_by=order_by):
+            data = assert_request(client.get, url=ROUTE, params={"order_by": order_by}).json()
+            assert _names(data["data"]) == expected
 
 
 @pytest.mark.parametrize(

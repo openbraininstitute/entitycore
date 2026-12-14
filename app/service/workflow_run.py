@@ -56,7 +56,7 @@ def _execution_status_counts(
 ) -> dict[uuid.UUID, dict[ActivityStatus, int]]:
     """Return the number of children of each run, by status of their latest execution.
 
-    The rules match the status badge of the workflows in the web app:
+    The rules, explained in `docs/design/2026-12-workflow-listing.md`:
 
     - the children are the task configs with the run as `task_config_generator_id`, or the
       simulations with the run as `simulation_campaign_id`;
@@ -66,8 +66,7 @@ def _execution_status_counts(
     - only the children and the executions readable with `project_id` are counted;
     - the status of a child is the status of its latest execution, by creation date then id;
     - a child without execution is `created`, except a simulation without a SONATA simulation
-      config asset in status `created`, which is `error` because it can't run
-      (`getSimulationStatusFromExecutions` in the web app).
+      config asset in status `created`, which is `error` because it can't run.
 
     Statuses without children are omitted, and runs without children are missing.
     """

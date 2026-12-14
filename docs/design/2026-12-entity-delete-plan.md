@@ -35,7 +35,9 @@ GET    /entity/{id}/delete-plan
 DELETE /entity/{id}?fingerprint=<from the plan>
 ```
 
-The plan returns the items (`id`, `type`, `name`, `role`: selected, dependent, output, config, run), the blockers (`kind`, the blocked item, and the referrer, or only its type with `hidden: true` when the user cannot read it), and a fingerprint: the sha256 of the sorted `type:id` list. The delete works the plan out again in the same transaction. It answers 409 `ENTITY_DELETE_PLAN_CHANGED` when the fingerprint differs, 409 `ENTITY_DELETE_BLOCKED` when anything blocks, and otherwise deletes every item and returns their ids.
+The plan returns the items (`id`, `type`, `name`, `role`: selected, dependent, output, config, run), the blockers (`kind`: used_by_entity, workflow_input, running, not_allowed, too_many; the blocked item; and the referrer, or only its type with `hidden: true` when the user cannot read it), and a fingerprint: the sha256 of the sorted `type:id` list. The delete works the plan out again in the same transaction. It answers 403 when the user may not delete the selected entity itself, 409 `ENTITY_DELETE_PLAN_CHANGED` with the new plan when the fingerprint differs, 409 `ENTITY_DELETE_BLOCKED` with the blockers when anything blocks, and otherwise deletes every item and returns their ids.
+
+Like `GET /entity/{id}`, both routes ignore the project headers: the selected entity must be public or in one of the user's projects, and the same rule decides which referrers are named. `is_user_authorized_for_deletion` already works across the user's projects, so the plan doesn't depend on the project the client happens to send.
 
 The set is a closure over four rules:
 
@@ -66,7 +68,7 @@ The delete uses `db.delete` on each row, in order: activities first, then config
 - A config that never ran and only uses the entity is deleted with it.
 - Service maintainers can delete public items through this route, as they can through the per-type routes.
 - Validation results deleted through this route go through the ORM, so their base `entity` row and their assets go too. The per-type cascade keeps its current behaviour.
-- A migration adds indexes on referencing columns the plan queries in reverse: `memodel.emodel_id`, `memodel.morphology_id`, `emodel.exemplar_morphology_id`, `simulatable_extracellular_recording_array.circuit_id`, and the two `analysis_notebook_execution` keys.
+- A migration adds indexes on referencing columns the plan queries in reverse: `memodel.emodel_id`, `memodel.morphology_id`, `emodel.exemplar_morphology_id`, `simulatable_extracellular_recording_array.circuit_id`, the two `analysis_notebook_execution` keys, and `entity__task_config.task_config_id` (the second column of its primary key, used to read the inputs of a config).
 - No change for existing clients.
 
 ## Follow-ups

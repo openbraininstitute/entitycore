@@ -496,27 +496,43 @@ def _plan(db: Session, user_context: UserContext, entity_id: uuid.UUID) -> _Plan
 
 
 def _plan_read(db: Session, user_context: UserContext, plan: _Plan) -> DeletePlanRead:
+    """Return the plan as answered to the user, hiding the items they can't read."""
     readable = _scalars(
         db,
         sa.select(Entity.id).where(Entity.id.in_(plan.entities), _readable(user_context, Entity)),
+    ) | _scalars(
+        db,
+        sa.select(Activity.id).where(
+            Activity.id.in_(plan.activities), _readable(user_context, Activity)
+        ),
     )
     items = [
         DeletePlanItem(
-            id=row.id,
+            id=row.id if row.id in readable else None,
             type=row.type,
             name=getattr(row, "name", None) if row.id in readable else None,
             role=plan.roles[row.id],
             authorized_public=row.authorized_public,
+            hidden=row.id not in readable,
         )
         for row in [*plan.entities.values(), *plan.activities.values()]
     ]
     order = list(DeleteItemRole)
     items.sort(key=lambda item: (order.index(item.role), item.type, str(item.id)))
+    blockers: list[DeleteBlocker] = []
+    for blocker in plan.blockers:
+        shown = (
+            blocker.model_copy(update={"item_id": None})
+            if blocker.item_id is not None and blocker.item_id not in readable
+            else blocker
+        )
+        if shown not in blockers:
+            blockers.append(shown)
     return DeletePlanRead(
         entity_id=plan.selected.id,
         fingerprint=plan.fingerprint,
         items=items,
-        blockers=plan.blockers,
+        blockers=blockers,
     )
 
 
@@ -612,7 +628,10 @@ def delete_with_dependents(
             message="The entity cannot be deleted",
             error_code=ApiErrorCode.ENTITY_DELETE_BLOCKED,
             http_status_code=HTTPStatus.CONFLICT,
-            details=[blocker.model_dump(mode="json") for blocker in plan.blockers],
+            details=[
+                blocker.model_dump(mode="json")
+                for blocker in _plan_read(db, user_context, plan).blockers
+            ],
         )
 
     deleted = [

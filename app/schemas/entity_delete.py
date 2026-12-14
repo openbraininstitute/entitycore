@@ -40,11 +40,14 @@ class DeleteBlockerKind(StrEnum):
 
 
 class DeletePlanItem(Schema):
-    id: uuid.UUID
+    """An item of the set; `id` and `name` are None when the user can't read it."""
+
+    id: uuid.UUID | None
     type: EntityType | ActivityType
     name: str | None
     role: DeleteItemRole
     authorized_public: bool
+    hidden: bool
 
 
 class DeleteReferrer(Schema):

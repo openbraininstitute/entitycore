@@ -6,9 +6,11 @@ from app.db.model import (
     Activity,
     Asset,
     Entity,
+    EntityToTaskConfig,
     IonChannelModelToEModel,
     MEModel,
     TaskActivity,
+    TaskConfig,
 )
 from app.db.types import EntityType
 from app.service import entity_delete
@@ -348,6 +350,36 @@ def test_hidden_referrer(db, clients, memodel_id, public_morphology_id, public_e
         {"id": None, "type": "memodel", "name": None, "hidden": True},
     ]
     assert str(hidden_id) not in str(plan)
+
+
+def test_hidden_item(db, clients, public_em_cell_mesh, user_id):
+    config_id = add_db(
+        db,
+        TaskConfig(
+            name="other project config",
+            description="",
+            task_config_type="em_cell_mesh_conversion__config",
+            meta={},
+            authorized_public=False,
+            authorized_project_id=UNRELATED_PROJECT_ID,
+            created_by_id=user_id,
+            updated_by_id=user_id,
+        ),
+    ).id
+    add_db(db, EntityToTaskConfig(entity_id=public_em_cell_mesh.id, task_config_id=config_id))
+
+    plan = _plan(clients.maintainer_1, public_em_cell_mesh.id)
+
+    assert [(i["id"], i["role"], i["hidden"]) for i in plan["items"]] == [
+        (str(public_em_cell_mesh.id), "selected", False),
+        (None, "config", True),
+    ]
+    assert plan["blockers"] == [{"kind": "not_allowed", "item_id": None, "referrer": None}]
+    assert str(config_id) not in str(plan)
+    error = _delete(
+        clients.maintainer_1, public_em_cell_mesh.id, plan["fingerprint"], expected_status_code=409
+    )
+    assert str(config_id) not in str(error)
 
 
 def test_cascading_link_blocks(db, client, ion_channel_model_id, emodel_id):

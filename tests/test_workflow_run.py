@@ -542,7 +542,7 @@ def add_task_execution(add_execution):
 
 @pytest.fixture
 def add_simulation(db, user_id):
-    def _add(campaign_id, circuit_id, *, with_config, **kwargs):
+    def _add(campaign_id, circuit_id, *, config_status, **kwargs):
         simulation_id = add_db(
             db,
             Simulation(
@@ -555,13 +555,13 @@ def add_simulation(db, user_id):
                 **_auth(user_id, minutes=0, **kwargs),
             ),
         ).id
-        if with_config:
+        if config_status is not None:
             add_db(
                 db,
                 Asset(
                     path="simulation_config.json",
                     full_path=f"private/{simulation_id}/simulation_config.json",
-                    status=AssetStatus.CREATED,
+                    status=config_status,
                     is_directory=False,
                     content_type=ContentType.json,
                     size=1,
@@ -621,38 +621,119 @@ def test_execution_status_counts_of_simulation_campaign(
     campaign_id = add_simulation_campaign("campaign", circuit.id, minutes=1)
     add_simulation_campaign("no-children", memodel_id, minutes=2)
 
-    def add_child(*, with_config, status=None):
-        simulation_id = add_simulation(campaign_id, circuit.id, with_config=with_config)
+    def add_child(*, config_status=AssetStatus.CREATED, status=None):
+        simulation_id = add_simulation(campaign_id, circuit.id, config_status=config_status)
         for minutes, execution_status in enumerate(status or []):
             add_execution(SimulationExecution, simulation_id, execution_status, minutes=minutes)
 
-    add_child(with_config=True)
-    # without the simulation config, a simulation can't run
-    add_child(with_config=False)
-    add_child(with_config=False, status=[ActivityStatus.done])
-    add_child(with_config=True, status=[ActivityStatus.done, ActivityStatus.error])
-    add_child(with_config=True, status=[ActivityStatus.pending])
+    add_child()
+    # without a downloadable simulation config, a simulation can't run
+    add_child(config_status=None)
+    add_child(config_status=AssetStatus.UPLOADING)
+    add_child(config_status=None, status=[ActivityStatus.done])
+    add_child(status=[ActivityStatus.done, ActivityStatus.error])
+    add_child(status=[ActivityStatus.pending])
 
     assert _counts(client) == {
         "no-children": {},
-        "campaign": {"created": 1, "pending": 1, "done": 1, "error": 2},
+        "campaign": {"created": 1, "pending": 1, "done": 1, "error": 3},
     }
 
 
-def test_execution_status_counts_visibility(clients, add_task_config, add_task_execution):
-    """The counts are the ones the user sees when opening the campaign."""
-    campaign_id = add_task_config(
-        "campaign", TaskConfigType.memodel_build__campaign, minutes=1, public=True
+def test_execution_status_counts_latest_readable_execution(
+    client, add_task_config, add_task_execution
+):
+    campaign_id = add_task_config("campaign", TaskConfigType.memodel_build__campaign)
+    child_id = add_task_config(
+        "child", TaskConfigType.memodel_build__config, generator_id=campaign_id
     )
-    public_child = add_task_config(
-        "child", TaskConfigType.memodel_build__config, generator_id=campaign_id, public=True
-    )
-    add_task_execution(public_child, ActivityStatus.done)
-    add_task_config("child", TaskConfigType.memodel_build__config, generator_id=campaign_id)
+    add_task_execution(child_id, ActivityStatus.done, minutes=1)
+    add_task_execution(child_id, ActivityStatus.error, minutes=2, project_id=UNRELATED_PROJECT_ID)
 
-    assert _counts(clients.user_1) == {"campaign": {"created": 1, "done": 1}}
-    assert _counts(clients.user_2) == {"campaign": {"created": 1}}
-    assert _counts(clients.no_project) == {"campaign": {"created": 1}}
+    assert _counts(client) == {"campaign": {"done": 1}}
+
+
+def test_execution_status_counts_activity_type(
+    client,
+    circuit,
+    add_task_config,
+    add_task_execution,
+    add_simulation_campaign,
+    add_simulation,
+    add_execution,
+):
+    task_campaign_id = add_task_config(
+        "task-campaign", TaskConfigType.memodel_build__campaign, minutes=1
+    )
+    child_id = add_task_config(
+        "child", TaskConfigType.memodel_build__config, generator_id=task_campaign_id
+    )
+    add_task_execution(child_id, ActivityStatus.done, minutes=1)
+    add_execution(SimulationExecution, child_id, ActivityStatus.error, minutes=2)
+
+    simulation_campaign_id = add_simulation_campaign("simulation-campaign", circuit.id, minutes=2)
+    simulation_id = add_simulation(
+        simulation_campaign_id, circuit.id, config_status=AssetStatus.CREATED
+    )
+    add_execution(SimulationExecution, simulation_id, ActivityStatus.done, minutes=1)
+    add_task_execution(simulation_id, ActivityStatus.error, minutes=2)
+
+    assert _counts(client) == {
+        "simulation-campaign": {"done": 1},
+        "task-campaign": {"done": 1},
+    }
+
+
+def test_execution_status_counts_visibility(
+    clients,
+    root_circuit,
+    add_task_config,
+    add_task_execution,
+    add_simulation_campaign,
+    add_simulation,
+    add_execution,
+):
+    """Only the children and the executions readable in the project of the headers are counted."""
+    task_campaign_id = add_task_config(
+        "task-campaign", TaskConfigType.memodel_build__campaign, minutes=1, public=True
+    )
+
+    def add_task_child(**kwargs):
+        return add_task_config(
+            "child", TaskConfigType.memodel_build__config, generator_id=task_campaign_id, **kwargs
+        )
+
+    add_task_execution(add_task_child(public=True), ActivityStatus.done)
+    add_task_child()
+    add_task_child(project_id=UNRELATED_PROJECT_ID)
+
+    simulation_campaign_id = add_simulation_campaign(
+        "simulation-campaign", root_circuit.id, minutes=2, public=True
+    )
+
+    def add_simulation_child(**kwargs):
+        return add_simulation(
+            simulation_campaign_id, root_circuit.id, config_status=AssetStatus.CREATED, **kwargs
+        )
+
+    add_execution(
+        SimulationExecution, add_simulation_child(public=True), ActivityStatus.done, minutes=0
+    )
+    add_simulation_child()
+    add_simulation_child(project_id=UNRELATED_PROJECT_ID)
+
+    assert _counts(clients.user_1) == {
+        "simulation-campaign": {"created": 1, "done": 1},
+        "task-campaign": {"created": 1, "done": 1},
+    }
+    assert _counts(clients.user_2) == {
+        "simulation-campaign": {"created": 2},
+        "task-campaign": {"created": 2},
+    }
+    assert _counts(clients.no_project) == {
+        "simulation-campaign": {"created": 1},
+        "task-campaign": {"created": 1},
+    }
 
 
 def test_execution_status_counts_without_data(client, add_task_config, add_task_execution):

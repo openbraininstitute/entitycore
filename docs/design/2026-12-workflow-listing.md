@@ -114,6 +114,8 @@ The client uses `type` and `id` to fetch the details from the endpoint of the en
 <details>
 <summary>Example: <code>GET /entity/workflow-run?workflow_type__in=memodel_build__campaign&amp;workflow_type__in=simulation_campaign__circuit__microcircuit&amp;workflow_type__in=simulation_campaign__circuit__whole_brain&amp;order_by=name&amp;page_size=2&amp;with_facets=true</code></summary>
 
+The rows are the ones of the tests, with illustrative `execution_status_counts`.
+
 ```json
 {
   "data": [
@@ -246,27 +248,28 @@ The computed columns:
 
 The table shows the execution status of each run: the number of child configs or simulations by status of their latest execution. The web app computed it with 2 to 4 requests per row. The response has it in `execution_status_counts`, computed with one query per page.
 
-`execution_status_counts` is an object mapping each `ActivityStatus` to the number of children in that status; statuses without children are omitted. For example, a simulation campaign with 6 simulations, of which 3 ran successfully, 1 is running and 2 were never executed, has:
+`execution_status_counts` is an object mapping each `ActivityStatus` to the number of children in that status, in the order of `ActivityStatus`; statuses without children are omitted. For example, a simulation campaign with 6 simulations, of which 2 were never executed, 1 is running and 3 ran successfully, has:
 
 ```json
-"execution_status_counts": {"done": 3, "running": 1, "created": 2}
+"execution_status_counts": {"created": 2, "running": 1, "done": 3}
 ```
 
-The web app shows it as the status badge of the row (e.g. "3 done, 1 running, 2 created"), as it does today from the counts it computes.
+The web app shows it as the status badge of the row (e.g. "2 created, 1 running, 3 done"), as it does today from the counts it computes.
 
-The rules, matching what the web app computes today:
+The rules, matching the status badge the web app computes today (`Task.status`, and `getSimulationStatusMap` for the simulation campaigns):
 
 | Row | Children | Executions |
 |---|---|---|
-| Task config campaign | the task configs with the campaign as `task_config_generator_id` | the task activities using the child |
+| Task config campaign | the task configs with the campaign as `task_config_generator_id` | the task activities using the child, of any `task_activity_type` |
 | Simulation campaign | the simulations of the campaign (`simulation_campaign_id`) | the simulation executions using the simulation |
 
 - The status of a child is the status of its latest execution, by creation date, then by id to make it deterministic.
-- A child without execution is `created`, except a simulation without `sonata_simulation_config` asset, which is `error`, since it can't run. The web app applies the same rule (`getSimulationStatusFromExecutions`).
-- Only the children and the executions the user can read are counted: the public ones and the ones of the project in the headers. The counts are therefore the ones the user sees when opening the campaign. In production, 6 executions of public simulations were run from another project and are private, so they're counted only in that project.
+- A child without execution is `created`, except a simulation without `sonata_simulation_config` asset in status `created`, which is `error`, since it can't run. The web app applies the same rule (`getSimulationStatusFromExecutions`), but checks only the label of the asset; an asset in status `uploading` (multipart uploads) can't be downloaded yet. In the local copy of production, all the `sonata_simulation_config` assets are in status `created`.
+- The executions of a task config aren't filtered by `task_activity_type`: in the local copy of production, the child configs are used only by `__execution` activities, and the `__config_generation` activities use the campaign. Filtering would depend on the naming of the types.
+- Only the children and the executions the user can read are counted: the public ones and the ones of the project in the headers, as in every request of the web app. In production, 6 executions of public simulations were run from another project and are private, so they're counted only in that project.
 - A config type without campaign (today only `em_cell_mesh_conversion__config`, unlisted) would be its own only child. The rule is added with the type, when the web app supports it.
 
-The web app finds the children of a task config campaign only through `task_config_generator_id`. In staging, 17 child configs have no `task_config_generator_id`. They were created between 2026-07-28 and 2026-08-28 while these workflows were developed, mostly before the generator id was set. 15 of them aren't linked to any campaign. The other 2 are linked only by their config generation activity. Production has none, and in both environments `task_config_generator_id` always matches the campaign used by the config generation activity. So `task_config_generator_id` is enough, and the records don't need to be fixed.
+The status badge finds the children of a task config campaign through `task_config_generator_id`. The page of a campaign (`useTaskRunner`) finds them instead as the entities generated by the config generation activity using the campaign. In staging, 17 child configs have no `task_config_generator_id`. They were created between 2026-07-28 and 2026-08-28 while these workflows were developed, mostly before the generator id was set. 15 of them aren't linked to any campaign. The other 2 are linked only by their config generation activity, so they're shown on the page of the campaign but not counted. Production has none, and in both environments `task_config_generator_id` always matches the campaign used by the config generation activity. So `task_config_generator_id` is enough, and the records don't need to be fixed.
 
 The query finds the executions of each child through `usage`, by entity id. It needs the primary key of `usage` (#795), lost in an earlier migration. Measured with `EXPLAIN ANALYZE` on 2026-12-14, for the project with the most rows, median of 5 runs, in ms (on the local copy of production, the primary key was added in a transaction rolled back after the measure):
 
@@ -276,7 +279,18 @@ The query finds the executions of each child through `usage`, by entity id. It n
 | 30 runs with the most children (1956 children) | 438.9 | 390.5 | 12.6 |
 | 100 runs with the most children (4224 children) | 951.7 | 871.4 | 117.3 |
 
-From 100 runs, PostgreSQL scans `entity` and `asset` instead of looking up each child, and compiles the query (JIT). This doesn't affect the default page size of 30.
+Measured on the local copy with the primary key on 2026-12-14, up to the maximum page size of 1000, with the final query:
+
+| Page | Time | Of which JIT compilation |
+|---|---|---|
+| First 30 runs, default order (30 children) | 0.2 | |
+| 30 runs with the most children (1956 children) | 8.6 | |
+| 100 runs with the most children (4224 children) | 116.8 | 37.8 |
+| 300 runs with the most children (6504 children) | 117.8 | |
+| First 1000 runs, default order (5399 children) | 123.7 | |
+| 1000 runs with the most children (7387 children) | 128.2 | 48.2 |
+
+From 100 runs, PostgreSQL scans `entity` and `asset` instead of looking up each child, and compiles the query (JIT). The time then grows slowly with the number of runs, since most of it is the scans. This doesn't affect the default page size of 30.
 
 ## Alternatives considered
 

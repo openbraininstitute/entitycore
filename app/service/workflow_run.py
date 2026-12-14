@@ -1,5 +1,4 @@
 import uuid
-from collections import Counter
 
 import sqlalchemy as sa
 from sqlalchemy import SQLColumnExpression
@@ -55,13 +54,24 @@ def _latest_execution_status(
 def _execution_status_counts(
     db: Session, run_ids: list[uuid.UUID], project_id: uuid.UUID | None
 ) -> dict[uuid.UUID, dict[ActivityStatus, int]]:
-    """Return the number of readable children of each run, by status of their latest execution.
+    """Return the number of children of each run, by status of their latest execution.
 
-    A child without a readable execution is `created`, or `error` if it's a simulation without
-    the SONATA simulation config, as the web app shows it.
+    The rules match what the web app shows when opening a campaign:
+
+    - the children are the task configs with the run as `task_config_generator_id`, or the
+      simulations with the run as `simulation_campaign_id`;
+    - only the children and the executions readable with `project_id` are counted;
+    - the status of a child is the status of its latest execution, by creation date then id;
+    - a child without execution is `created`, except a simulation without the SONATA simulation
+      config, which is `error` because it can't run (`getSimulationStatusFromExecutions` in the
+      web app).
+
+    Statuses without children are omitted, and runs without children are missing.
     """
     if not run_ids:
         return {}
+    created = sa.cast(ActivityStatus.created, Activity.status.type)
+    error = sa.cast(ActivityStatus.error, Activity.status.type)
     has_simulation_config = sa.exists().where(
         Asset.entity_id == Simulation.id,
         Asset.label == AssetLabel.sonata_simulation_config,
@@ -69,17 +79,17 @@ def _execution_status_counts(
     )
     task_config_children = sa.select(
         TaskConfig.task_config_generator_id.label("run_id"),
-        _latest_execution_status(TaskConfig.id, ActivityType.task_activity, project_id).label(
-            "status"
-        ),
-        sa.true().label("can_run"),
+        sa.func.coalesce(
+            _latest_execution_status(TaskConfig.id, ActivityType.task_activity, project_id),
+            created,
+        ).label("status"),
     ).where(TaskConfig.task_config_generator_id.in_(run_ids))
     simulation_children = sa.select(
         Simulation.simulation_campaign_id.label("run_id"),
-        _latest_execution_status(
-            Simulation.id, ActivityType.simulation_execution, project_id
+        sa.func.coalesce(
+            _latest_execution_status(Simulation.id, ActivityType.simulation_execution, project_id),
+            sa.case((has_simulation_config, created), else_=error),
         ).label("status"),
-        has_simulation_config.label("can_run"),
     ).where(Simulation.simulation_campaign_id.in_(run_ids))
     children = sa.union_all(
         constrain_to_readable_entities_by_project(
@@ -89,20 +99,16 @@ def _execution_status_counts(
             query=simulation_children, project_id=project_id, db_model_class=Simulation
         ),
     ).subquery("children")
-    query = sa.select(
-        children.c.run_id, children.c.status, children.c.can_run, sa.func.count()
-    ).group_by(children.c.run_id, children.c.status, children.c.can_run)
+    query = sa.select(children.c.run_id, children.c.status, sa.func.count()).group_by(
+        children.c.run_id, children.c.status
+    )
 
-    counters: dict[uuid.UUID, Counter[ActivityStatus]] = {}
-    for run_id, latest_status, can_run, count in db.execute(query):
-        if latest_status is not None:
-            status = ActivityStatus(latest_status)
-        else:
-            status = ActivityStatus.created if can_run else ActivityStatus.error
-        counters.setdefault(run_id, Counter())[status] += count
+    counts: dict[uuid.UUID, dict[ActivityStatus, int]] = {}
+    for run_id, status, count in db.execute(query):
+        counts.setdefault(run_id, {})[status] = count
     return {
-        run_id: {status: counter[status] for status in ActivityStatus if counter[status]}
-        for run_id, counter in counters.items()
+        run_id: {status: by_status[status] for status in ActivityStatus if status in by_status}
+        for run_id, by_status in counts.items()
     }
 
 

@@ -39,6 +39,8 @@ class ApiErrorCode(UpperStrEnum):
     ENTITY_NOT_FOUND = auto()
     ENTITY_FORBIDDEN = auto()
     ENTITY_DUPLICATED = auto()
+    ENTITY_DELETE_BLOCKED = auto()
+    ENTITY_DELETE_PLAN_CHANGED = auto()
     ASSET_NOT_FOUND = auto()
     ASSET_DUPLICATED = auto()
     ASSET_DIRECTORY_FILE_DUPLICATED = auto()

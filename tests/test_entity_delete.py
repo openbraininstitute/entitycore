@@ -1,0 +1,442 @@
+import pytest
+import sqlalchemy as sa
+
+from app.db import delete_rules
+from app.db.model import (
+    Activity,
+    Asset,
+    Entity,
+    IonChannelModelToEModel,
+    MEModel,
+    TaskActivity,
+)
+from app.db.types import EntityType
+from app.service import entity_delete
+
+from .utils import (
+    PROJECT_ID,
+    UNRELATED_PROJECT_ID,
+    add_db,
+    assert_request,
+    s3_key_exists,
+    upload_entity_asset,
+)
+
+
+def _plan(client, entity_id, expected_status_code=200):
+    return assert_request(
+        client.get,
+        url=f"/entity/{entity_id}/delete-plan",
+        expected_status_code=expected_status_code,
+    ).json()
+
+
+def _delete(client, entity_id, fingerprint, expected_status_code=200):
+    return assert_request(
+        client.delete,
+        url=f"/entity/{entity_id}",
+        params={"fingerprint": fingerprint},
+        expected_status_code=expected_status_code,
+    ).json()
+
+
+def _plan_and_delete(client, entity_id):
+    plan = _plan(client, entity_id)
+    assert plan["blockers"] == []
+    return plan, _delete(client, entity_id, plan["fingerprint"])
+
+
+def _roles(plan) -> dict[str, str]:
+    return {item["id"]: item["role"] for item in plan["items"]}
+
+
+def _exists(db, model, item_id) -> bool:
+    db.expire_all()
+    return db.execute(sa.select(model.id).where(model.id == item_id)).first() is not None
+
+
+def _validation_result(client, entity_id, name="vr", *, public=False):
+    return assert_request(
+        client.post,
+        url="/validation-result",
+        json={
+            "name": name,
+            "description": "",
+            "passed": True,
+            "validated_entity_id": str(entity_id),
+            "authorized_public": public,
+        },
+    ).json()["id"]
+
+
+def _calibration_result(client, memodel_id):
+    return assert_request(
+        client.post,
+        url="/memodel-calibration-result",
+        json={
+            "calibrated_entity_id": str(memodel_id),
+            "authorized_public": False,
+            "threshold_current": 0.8,
+            "holding_current": 0.2,
+            "rin": 100.0,
+        },
+    ).json()["id"]
+
+
+def _task_config(client, task_config_type, *, inputs=(), generator_id=None, name="config"):
+    return assert_request(
+        client.post,
+        url="/task-config",
+        json={
+            "name": name,
+            "description": "",
+            "task_config_type": task_config_type,
+            "meta": {},
+            "inputs": [{"id": str(input_id)} for input_id in inputs],
+            "task_config_generator_id": str(generator_id) if generator_id else None,
+        },
+    ).json()["id"]
+
+
+def _task_activity(client, task_activity_type, *, used=(), generated=(), status="done"):
+    return assert_request(
+        client.post,
+        url="/task-activity",
+        json={
+            "task_activity_type": task_activity_type,
+            "used_ids": [str(i) for i in used],
+            "generated_ids": [str(i) for i in generated],
+            "status": status,
+        },
+    ).json()["id"]
+
+
+def _task_result(client, name="result"):
+    return assert_request(
+        client.post,
+        url="/task-result",
+        json={
+            "name": name,
+            "description": "",
+            "task_result_type": "circuit_extraction__circuit",
+        },
+    ).json()["id"]
+
+
+def _upload_pdf(client, entity_type, entity_id):
+    upload_entity_asset(
+        client=client,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        files={"file": ("figure.pdf", b"%PDF-1.4", "application/pdf")},
+        label="validation_result_figure",
+    )
+
+
+def _asset_path(db, entity_id) -> str:
+    return db.execute(sa.select(Asset.full_path).where(Asset.entity_id == entity_id)).scalar_one()
+
+
+def test_memodel_with_results(db, client, s3, memodel_id, morphology_id, emodel_id):
+    calibration_id = _calibration_result(client, memodel_id)
+    validation_ids = [_validation_result(client, memodel_id, f"vr-{i}") for i in range(2)]
+    unrelated_id = _validation_result(client, morphology_id, "unrelated")
+    _upload_pdf(client, EntityType.validation_result, validation_ids[0])
+    asset_path = _asset_path(db, validation_ids[0])
+    assert s3_key_exists(s3, key=asset_path)
+
+    plan, deleted = _plan_and_delete(client, memodel_id)
+
+    assert _roles(plan) == {
+        memodel_id: "selected",
+        calibration_id: "dependent",
+        validation_ids[0]: "dependent",
+        validation_ids[1]: "dependent",
+    }
+    assert {item["id"] for item in deleted["deleted"]} == set(_roles(plan))
+    for item_id in [memodel_id, calibration_id, *validation_ids]:
+        assert not _exists(db, Entity, item_id)
+    for item_id in [unrelated_id, morphology_id, emodel_id]:
+        assert _exists(db, Entity, item_id)
+    assert not s3_key_exists(s3, key=asset_path)
+
+
+def test_generating_run_takes_its_outputs(db, client, memodel_id, emodel_id, morphology_id):
+    config_id = _task_config(client, "emodel_optimization__config", inputs=[morphology_id])
+    result_id = _task_result(client)
+    run_id = _task_activity(
+        client,
+        "emodel_optimization__execution",
+        used=[config_id],
+        generated=[memodel_id, emodel_id, result_id],
+    )
+
+    plan, _ = _plan_and_delete(client, memodel_id)
+
+    assert _roles(plan) == {
+        memodel_id: "selected",
+        emodel_id: "output",
+        result_id: "output",
+        run_id: "run",
+    }
+    assert not _exists(db, Activity, run_id)
+    for item_id in [memodel_id, emodel_id, result_id]:
+        assert not _exists(db, Entity, item_id)
+    assert _exists(db, Entity, config_id)
+    assert _exists(db, Entity, morphology_id)
+
+
+def test_run_that_changed_the_entity_in_place_is_not_deleted(client, em_cell_mesh):
+    config_id = _task_config(client, "em_cell_mesh_conversion__config", inputs=[em_cell_mesh.id])
+    result_id = _task_result(client)
+    run_id = _task_activity(
+        client,
+        "em_cell_mesh_conversion__execution",
+        used=[config_id],
+        generated=[em_cell_mesh.id, result_id],
+    )
+
+    plan = _plan(client, em_cell_mesh.id)
+
+    assert run_id not in _roles(plan)
+    assert result_id not in _roles(plan)
+    assert [b["kind"] for b in plan["blockers"]] == ["workflow_input"]
+    assert plan["blockers"][0]["referrer"]["id"] == config_id
+
+
+def test_dependent_does_not_take_its_generating_run(db, client, memodel_id, emodel_id):
+    validation_id = _validation_result(client, memodel_id)
+    run_id = _task_activity(
+        client,
+        "emodel_optimization__execution",
+        generated=[memodel_id, emodel_id, validation_id],
+    )
+
+    plan, _ = _plan_and_delete(client, validation_id)
+
+    assert _roles(plan) == {validation_id: "selected"}
+    assert not _exists(db, Entity, validation_id)
+    for item_id in [memodel_id, emodel_id]:
+        assert _exists(db, Entity, item_id)
+    run = db.get(TaskActivity, run_id)
+    assert run is not None
+    assert {str(entity.id) for entity in run.generated} == {memodel_id, emodel_id}
+
+
+def _campaign(client, mesh_id):
+    campaign_id = _task_config(
+        client, "skeletonization__campaign", inputs=[mesh_id], name="campaign"
+    )
+    config_id = _task_config(
+        client,
+        "skeletonization__config",
+        inputs=[mesh_id],
+        generator_id=campaign_id,
+        name="config",
+    )
+    generation_id = _task_activity(
+        client,
+        "skeletonization__config_generation",
+        used=[campaign_id],
+        generated=[config_id],
+    )
+    return campaign_id, config_id, generation_id
+
+
+def test_campaign_that_never_ran_is_deleted_with_its_input(db, client, em_cell_mesh):
+    campaign_id, config_id, generation_id = _campaign(client, em_cell_mesh.id)
+
+    plan, _ = _plan_and_delete(client, em_cell_mesh.id)
+
+    assert _roles(plan) == {
+        str(em_cell_mesh.id): "selected",
+        campaign_id: "config",
+        config_id: "config",
+        generation_id: "run",
+    }
+    for item_id in [em_cell_mesh.id, campaign_id, config_id]:
+        assert not _exists(db, Entity, item_id)
+    assert not _exists(db, Activity, generation_id)
+
+
+def test_campaign_with_outputs_blocks_once(db, client, em_cell_mesh, morphology_id):
+    campaign_id, config_id, _ = _campaign(client, em_cell_mesh.id)
+    other_config_id = _task_config(
+        client,
+        "skeletonization__config",
+        inputs=[em_cell_mesh.id],
+        generator_id=campaign_id,
+        name="other config",
+    )
+    _task_activity(
+        client, "skeletonization__execution", used=[config_id], generated=[morphology_id]
+    )
+
+    plan = _plan(client, em_cell_mesh.id)
+
+    assert _roles(plan) == {str(em_cell_mesh.id): "selected"}
+    assert plan["blockers"] == [
+        {
+            "kind": "workflow_input",
+            "item_id": str(em_cell_mesh.id),
+            "referrer": {
+                "id": campaign_id,
+                "type": "task_config",
+                "name": "campaign",
+                "hidden": False,
+            },
+        }
+    ]
+    error = _delete(client, em_cell_mesh.id, plan["fingerprint"], expected_status_code=409)
+    assert error["error_code"] == "ENTITY_DELETE_BLOCKED"
+    for item_id in [em_cell_mesh.id, campaign_id, config_id, other_config_id]:
+        assert _exists(db, Entity, item_id)
+
+
+@pytest.mark.parametrize(("status", "blocked"), [("done", False), ("running", True)])
+def test_mesh_conversion(db, client, em_cell_mesh, status, blocked):
+    config_id = _task_config(client, "em_cell_mesh_conversion__config", inputs=[em_cell_mesh.id])
+    run_id = _task_activity(
+        client, "em_cell_mesh_conversion__execution", used=[config_id], status=status
+    )
+
+    plan = _plan(client, em_cell_mesh.id)
+
+    assert _roles(plan) == {str(em_cell_mesh.id): "selected", config_id: "config", run_id: "run"}
+    if blocked:
+        assert plan["blockers"] == [{"kind": "running", "item_id": run_id, "referrer": None}]
+        return
+    _delete(client, em_cell_mesh.id, plan["fingerprint"])
+    assert not _exists(db, Entity, config_id)
+    assert not _exists(db, Activity, run_id)
+
+
+def test_used_by_entity(client, morphology_id, memodel_id, emodel_id):
+    plan = _plan(client, morphology_id)
+
+    assert {(b["kind"], b["item_id"], b["referrer"]["id"]) for b in plan["blockers"]} == {
+        ("used_by_entity", morphology_id, memodel_id),
+        ("used_by_entity", morphology_id, emodel_id),
+    }
+    assert {b["referrer"]["name"] for b in plan["blockers"]} == {"0"}
+
+
+def test_hidden_referrer(db, clients, memodel_id, public_morphology_id, public_emodel_id, user_id):
+    memodel = db.get(MEModel, memodel_id)
+    hidden_id = add_db(
+        db,
+        MEModel(
+            name="hidden",
+            description="",
+            brain_region_id=memodel.brain_region_id,
+            species_id=memodel.species_id,
+            strain_id=memodel.strain_id,
+            morphology_id=public_morphology_id,
+            emodel_id=public_emodel_id,
+            authorized_public=False,
+            authorized_project_id=UNRELATED_PROJECT_ID,
+            created_by_id=user_id,
+            updated_by_id=user_id,
+            validation_status="created",
+        ),
+    ).id
+
+    plan = _plan(clients.maintainer_1, public_morphology_id)
+
+    assert [b["referrer"] for b in plan["blockers"]] == [
+        {"id": public_emodel_id, "type": "emodel", "name": "name", "hidden": False},
+        {"id": None, "type": "memodel", "name": None, "hidden": True},
+    ]
+    assert str(hidden_id) not in str(plan)
+
+
+def test_cascading_link_blocks(db, client, ion_channel_model_id, emodel_id):
+    db.add(IonChannelModelToEModel(ion_channel_model_id=ion_channel_model_id, emodel_id=emodel_id))
+    db.commit()
+
+    plan = _plan(client, ion_channel_model_id)
+
+    assert [(b["kind"], b["referrer"]["id"]) for b in plan["blockers"]] == [
+        ("used_by_entity", emodel_id)
+    ]
+    _delete(client, ion_channel_model_id, plan["fingerprint"], expected_status_code=409)
+    assert db.execute(
+        sa.select(IonChannelModelToEModel).where(
+            IonChannelModelToEModel.ion_channel_model_id == ion_channel_model_id
+        )
+    ).first()
+
+
+def test_permissions(db, clients, memodel_id, public_morphology_id):
+    private_id = _validation_result(clients.user_1, memodel_id, "private")
+    public_id = _validation_result(clients.user_1, public_morphology_id, "public", public=True)
+
+    member_plan = _plan(clients.user_3, private_id)
+    assert member_plan["blockers"] == [
+        {"kind": "not_allowed", "item_id": private_id, "referrer": None}
+    ]
+    _delete(clients.user_3, private_id, member_plan["fingerprint"], expected_status_code=403)
+    _plan(clients.user_2, private_id, expected_status_code=404)
+
+    admin_plan = _plan(clients.user_1, public_id)
+    assert [b["kind"] for b in admin_plan["blockers"]] == ["not_allowed"]
+    assert admin_plan["items"][0]["authorized_public"] is True
+
+    _plan_and_delete(clients.maintainer_1, public_id)
+    _plan_and_delete(clients.user_1, private_id)
+    assert not _exists(db, Entity, public_id)
+    assert not _exists(db, Entity, private_id)
+
+
+def test_plan_changed(db, client, memodel_id):
+    plan = _plan(client, memodel_id)
+    validation_id = _validation_result(client, memodel_id)
+
+    error = _delete(client, memodel_id, plan["fingerprint"], expected_status_code=409)
+
+    assert error["error_code"] == "ENTITY_DELETE_PLAN_CHANGED"
+    assert validation_id in _roles(error["details"])
+    assert error["details"]["fingerprint"] != plan["fingerprint"]
+    assert _exists(db, Entity, memodel_id)
+    assert _exists(db, Entity, validation_id)
+
+
+def test_missing_rule_rolls_everything_back(db, client, s3, monkeypatch, memodel_id, morphology_id):
+    validation_id = _validation_result(client, morphology_id)
+    _upload_pdf(client, EntityType.validation_result, validation_id)
+    asset_path = _asset_path(db, validation_id)
+    monkeypatch.delitem(delete_rules.DELETE_RULES, ("memodel", "morphology_id"))
+    monkeypatch.delitem(delete_rules.DELETE_RULES, ("emodel", "exemplar_morphology_id"))
+
+    plan = _plan(client, morphology_id)
+    assert plan["blockers"] == []
+    error = _delete(client, morphology_id, plan["fingerprint"], expected_status_code=409)
+
+    assert error["error_code"] == "ENTITY_DELETE_BLOCKED"
+    assert _exists(db, Entity, morphology_id)
+    assert _exists(db, Entity, validation_id)
+    assert _exists(db, Entity, memodel_id)
+    assert s3_key_exists(s3, key=asset_path)
+
+
+def test_not_found(client, memodel_id):
+    _plan(client, PROJECT_ID, expected_status_code=404)
+    _delete(client, PROJECT_ID, "0" * 64, expected_status_code=404)
+    assert_request(
+        client.delete,
+        url=f"/entity/{memodel_id}",
+        expected_status_code=422,
+    )
+
+
+def test_too_many(db, client, monkeypatch, memodel_id):
+    validation_ids = [_validation_result(client, memodel_id, f"vr-{i}") for i in range(3)]
+    monkeypatch.setattr(entity_delete, "MAX_DELETE_ITEMS", 2)
+
+    plan = _plan(client, memodel_id)
+
+    assert plan["blockers"] == [{"kind": "too_many", "item_id": None, "referrer": None}]
+    error = _delete(client, memodel_id, plan["fingerprint"], expected_status_code=409)
+    assert error["error_code"] == "ENTITY_DELETE_BLOCKED"
+    for item_id in [memodel_id, *validation_ids]:
+        assert _exists(db, Entity, item_id)

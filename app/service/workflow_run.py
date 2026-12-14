@@ -151,7 +151,7 @@ def read_many(
     )
     return ListResponse[WorkflowRunRead](
         data=[
-            WorkflowRunRead(**dict(run), execution_status_counts=counts.get(run.id, {}))
+            WorkflowRunRead(**run.model_dump(), execution_status_counts=counts.get(run.id, {}))
             for run in response.data
         ],
         pagination=response.pagination,

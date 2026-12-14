@@ -4,7 +4,6 @@ import sqlalchemy as sa
 from app.db import delete_rules
 from app.db.model import (
     Activity,
-    Asset,
     Entity,
     EntityToTaskConfig,
     IonChannelModelToEModel,
@@ -71,20 +70,6 @@ def _validation_result(client, entity_id, name="vr", *, public=False):
     ).json()["id"]
 
 
-def _calibration_result(client, memodel_id):
-    return assert_request(
-        client.post,
-        url="/memodel-calibration-result",
-        json={
-            "calibrated_entity_id": str(memodel_id),
-            "authorized_public": False,
-            "threshold_current": 0.8,
-            "holding_current": 0.2,
-            "rin": 100.0,
-        },
-    ).json()["id"]
-
-
 def _task_config(client, task_config_type, *, inputs=(), generator_id=None, name="config"):
     return assert_request(
         client.post,
@@ -125,26 +110,24 @@ def _task_result(client, name="result"):
     ).json()["id"]
 
 
-def _upload_pdf(client, entity_type, entity_id):
-    upload_entity_asset(
+def _upload_pdf(client, entity_type, entity_id) -> str:
+    """Upload a figure to the entity and return its storage path."""
+    return upload_entity_asset(
         client=client,
         entity_type=entity_type,
         entity_id=entity_id,
         files={"file": ("figure.pdf", b"%PDF-1.4", "application/pdf")},
         label="validation_result_figure",
-    )
+    ).json()["full_path"]
 
 
-def _asset_path(db, entity_id) -> str:
-    return db.execute(sa.select(Asset.full_path).where(Asset.entity_id == entity_id)).scalar_one()
-
-
-def test_memodel_with_results(db, client, s3, memodel_id, morphology_id, emodel_id):
-    calibration_id = _calibration_result(client, memodel_id)
+def test_memodel_with_results(
+    db, client, s3, memodel_id, morphology_id, emodel_id, memodel_calibration_result_id
+):
+    calibration_id = memodel_calibration_result_id
     validation_ids = [_validation_result(client, memodel_id, f"vr-{i}") for i in range(2)]
     unrelated_id = _validation_result(client, morphology_id, "unrelated")
-    _upload_pdf(client, EntityType.validation_result, validation_ids[0])
-    asset_path = _asset_path(db, validation_ids[0])
+    asset_path = _upload_pdf(client, EntityType.validation_result, validation_ids[0])
     assert s3_key_exists(s3, key=asset_path)
 
     plan, deleted = _plan_and_delete(client, memodel_id)
@@ -435,8 +418,7 @@ def test_plan_changed(db, client, memodel_id):
 
 def test_missing_rule_rolls_everything_back(db, client, s3, monkeypatch, memodel_id, morphology_id):
     validation_id = _validation_result(client, morphology_id)
-    _upload_pdf(client, EntityType.validation_result, validation_id)
-    asset_path = _asset_path(db, validation_id)
+    asset_path = _upload_pdf(client, EntityType.validation_result, validation_id)
     monkeypatch.delitem(delete_rules.DELETE_RULES, ("memodel", "morphology_id"))
     monkeypatch.delitem(delete_rules.DELETE_RULES, ("emodel", "exemplar_morphology_id"))
 

@@ -136,20 +136,13 @@ EXECUTION_TASK_ACTIVITY_TYPES: frozenset[TaskActivityType] = frozenset(
 """Task activity types that execute a task config, as opposed to generating the configs."""
 
 
-def _subclass_tables(root: type) -> set[str]:
-    tables = set()
-    stack = list(root.__subclasses__())
-    while stack:
-        cls = stack.pop()
-        stack.extend(cls.__subclasses__())
-        table = cls.__dict__.get("__table__")
-        if isinstance(table, sa.Table):
-            tables.add(table.name)
-    return tables
-
-
-ENTITY_TABLES: frozenset[str] = frozenset({"entity"} | _subclass_tables(Entity))
-ACTIVITY_TABLES: frozenset[str] = frozenset({"activity"} | _subclass_tables(Activity))
+ENTITY_TABLES: frozenset[str] = frozenset(
+    mapper.class_.__tablename__ for mapper in Entity.__mapper__.self_and_descendants
+)
+ACTIVITY_TABLES: frozenset[str] = frozenset(
+    mapper.class_.__tablename__ for mapper in Activity.__mapper__.self_and_descendants
+)
+TRACKED_TABLES: frozenset[str] = ENTITY_TABLES | ACTIVITY_TABLES
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -172,12 +165,12 @@ class ForeignKeyEdge:
 
 
 def _referrer_column(table: sa.Table, column: sa.Column) -> sa.Column | None:
-    if table.name in ENTITY_TABLES | ACTIVITY_TABLES:
+    if table.name in TRACKED_TABLES:
         return table.c.id
     others = [
         fk.parent
         for fk in table.foreign_keys
-        if fk.parent is not column and fk.column.table.name in ENTITY_TABLES | ACTIVITY_TABLES
+        if fk.parent is not column and fk.column.table.name in TRACKED_TABLES
     ]
     return others[0] if len(others) == 1 else None
 
@@ -189,15 +182,14 @@ def foreign_key_edges() -> tuple[ForeignKeyEdge, ...]:
     The `id` primary keys of the joined subtype tables are excluded: they are the inheritance link
     to the `entity` or `activity` row, not a reference.
     """
-    tracked = ENTITY_TABLES | ACTIVITY_TABLES
     edges = []
     for table in Base.metadata.sorted_tables:
         for fk in table.foreign_keys:
             target_table = fk.column.table.name
-            if target_table not in tracked:
+            if target_table not in TRACKED_TABLES:
                 continue
             column = fk.parent
-            if column.primary_key and column.name == "id" and table.name in tracked:
+            if column.primary_key and column.name == "id" and table.name in TRACKED_TABLES:
                 continue
             edges.append(
                 ForeignKeyEdge(

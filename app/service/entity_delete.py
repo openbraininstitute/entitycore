@@ -3,6 +3,7 @@
 See `docs/design/2026-12-entity-delete-plan.md`.
 """
 
+import functools
 import hashlib
 import uuid
 from collections import defaultdict
@@ -35,7 +36,7 @@ from app.db.model import (
     Usage,
 )
 from app.db.types import ActivityStatus
-from app.errors import ApiError, ApiErrorCode
+from app.errors import ApiError, ApiErrorCode, ensure_result
 from app.queries.utils import get_user, is_user_authorized_for_deletion
 from app.schemas.auth import UserContext
 from app.schemas.entity_delete import (
@@ -66,43 +67,31 @@ class _Plan:
     roles: dict[uuid.UUID, DeleteItemRole]
     blockers: list[DeleteBlocker]
     selected_allowed: bool
-    fingerprint: str = ""
 
-    def __post_init__(self) -> None:
-        self.fingerprint = _fingerprint(self.entities.values(), self.activities.values())
+    @functools.cached_property
+    def fingerprint(self) -> str:
+        rows = [*self.entities.values(), *self.activities.values()]
+        keys = sorted(f"{row.type}:{row.id}" for row in rows)
+        return hashlib.sha256("\n".join(keys).encode()).hexdigest()
 
 
 @dataclass
 class _Sweep:
-    """Task configs and activities touching the set, with what they touch."""
+    """Task configs and activities touching the set.
+
+    `uses` holds what a config or activity uses: inputs and generator config, or used entities.
+    `touches` adds what else points at it or comes from it: child configs and runs, or outputs.
+    """
 
     configs: Ids = field(default_factory=set)
     activities: Ids = field(default_factory=set)
-    config_uses: dict[uuid.UUID, Ids] = field(default_factory=lambda: defaultdict(set))
-    config_children: dict[uuid.UUID, Ids] = field(default_factory=lambda: defaultdict(set))
-    config_runs: dict[uuid.UUID, Ids] = field(default_factory=lambda: defaultdict(set))
+    uses: dict[uuid.UUID, Ids] = field(default_factory=lambda: defaultdict(set))
+    touches: dict[uuid.UUID, Ids] = field(default_factory=lambda: defaultdict(set))
     config_generator: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
-    activity_used: dict[uuid.UUID, Ids] = field(default_factory=lambda: defaultdict(set))
-    activity_generated: dict[uuid.UUID, Ids] = field(default_factory=lambda: defaultdict(set))
 
-    def touches(self, item_id: uuid.UUID) -> Ids:
-        if item_id in self.configs:
-            return (
-                self.config_uses[item_id]
-                | self.config_children[item_id]
-                | self.config_runs[item_id]
-            )
-        return self.activity_used[item_id] | self.activity_generated[item_id]
-
-    def uses(self, item_id: uuid.UUID) -> Ids:
-        if item_id in self.configs:
-            return self.config_uses[item_id]
-        return self.activity_used[item_id]
-
-
-def _fingerprint(entities: Iterable[Entity], activities: Iterable[Activity]) -> str:
-    keys = sorted(f"{row.type}:{row.id}" for row in [*entities, *activities])
-    return hashlib.sha256("\n".join(keys).encode()).hexdigest()
+    def add_use(self, item_id: uuid.UUID, used_id: uuid.UUID) -> None:
+        self.uses[item_id].add(used_id)
+        self.touches[item_id].add(used_id)
 
 
 def _scalars(db: Session, query: sa.Select) -> Ids:
@@ -170,14 +159,14 @@ def _add_config_edges(db: Session, sweep: _Sweep, configs: Ids) -> tuple[Ids, Id
             EntityToTaskConfig.task_config_id.in_(configs)
         ),
     ):
-        sweep.config_uses[config_id].add(input_id)
+        sweep.add_use(config_id, input_id)
     for config_id, generator_id in _pairs(
         db,
         sa.select(TaskConfig.id, TaskConfig.task_config_generator_id).where(
             TaskConfig.id.in_(configs), TaskConfig.task_config_generator_id.is_not(None)
         ),
     ):
-        sweep.config_uses[config_id].add(generator_id)
+        sweep.add_use(config_id, generator_id)
         sweep.config_generator[config_id] = generator_id
     for child_id, config_id in _pairs(
         db,
@@ -185,7 +174,7 @@ def _add_config_edges(db: Session, sweep: _Sweep, configs: Ids) -> tuple[Ids, Id
             TaskConfig.task_config_generator_id.in_(configs)
         ),
     ):
-        sweep.config_children[config_id].add(child_id)
+        sweep.touches[config_id].add(child_id)
         children.add(child_id)
     for activity_id, config_id in _pairs(
         db,
@@ -193,7 +182,7 @@ def _add_config_edges(db: Session, sweep: _Sweep, configs: Ids) -> tuple[Ids, Id
             Usage.usage_entity_id.in_(configs)
         ),
     ):
-        sweep.config_runs[config_id].add(activity_id)
+        sweep.touches[config_id].add(activity_id)
         runs.add(activity_id)
     return children, runs
 
@@ -210,7 +199,7 @@ def _add_activity_edges(db: Session, sweep: _Sweep, activities: Ids) -> Ids:
             Usage.usage_activity_id.in_(activities)
         ),
     ):
-        sweep.activity_used[activity_id].add(entity_id)
+        sweep.add_use(activity_id, entity_id)
     generated: Ids = set()
     for activity_id, entity_id in _pairs(
         db,
@@ -218,7 +207,7 @@ def _add_activity_edges(db: Session, sweep: _Sweep, activities: Ids) -> Ids:
             Generation.generation_activity_id.in_(activities)
         ),
     ):
-        sweep.activity_generated[activity_id].add(entity_id)
+        sweep.touches[activity_id].add(entity_id)
         generated.add(entity_id)
     if not generated:
         return set()
@@ -271,7 +260,7 @@ def _settle(sweep: _Sweep, in_set: Ids) -> tuple[Ids, Ids]:
         changed = False
         allowed = in_set | kept
         for item_id in list(kept):
-            if not sweep.touches(item_id) <= allowed:
+            if not sweep.touches[item_id] <= allowed:
                 kept.discard(item_id)
                 changed = True
     return kept, (sweep.configs | sweep.activities) - kept
@@ -303,38 +292,47 @@ def _load_activities(db: Session, ids: Ids) -> dict[uuid.UUID, Activity]:
     }
 
 
-def _referrers(db: Session, user_context: UserContext, ids: Ids) -> dict[uuid.UUID, DeleteReferrer]:
-    """Describe entities and activities outside the set, hiding the ones the user can't read."""
-    referrers: dict[uuid.UUID, DeleteReferrer] = {}
-    readable_entities = _scalars(
+def _readable_ids(db: Session, user_context: UserContext, ids: Iterable[uuid.UUID]) -> Ids:
+    ids = set(ids)
+    if not ids:
+        return set()
+    return _scalars(
         db, sa.select(Entity.id).where(Entity.id.in_(ids), _readable(user_context, Entity))
-    )
-    readable_activities = _scalars(
+    ) | _scalars(
         db, sa.select(Activity.id).where(Activity.id.in_(ids), _readable(user_context, Activity))
     )
-    readable = _load_entities(db, readable_entities)
-    for row_id, row_type in db.execute(sa.select(Entity.id, Entity.type).where(Entity.id.in_(ids))):
-        hidden = row_id not in readable
-        referrers[row_id] = DeleteReferrer(
-            id=None if hidden else row_id,
-            type=row_type,
-            name=None if hidden else getattr(readable[row_id], "name", None),
-            hidden=hidden,
-        )
-    for row_id, row_type in db.execute(
-        sa.select(Activity.id, Activity.type).where(Activity.id.in_(ids))
-    ):
-        hidden = row_id not in readable_activities
-        referrers[row_id] = DeleteReferrer(
-            id=None if hidden else row_id, type=row_type, name=None, hidden=hidden
-        )
-    return referrers
+
+
+def _described(row: Entity | Activity, readable: Ids) -> dict:
+    hidden = row.id not in readable
+    return {
+        "id": None if hidden else row.id,
+        "type": row.type,
+        "name": None if hidden else getattr(row, "name", None),
+        "hidden": hidden,
+    }
+
+
+def _referrers(db: Session, user_context: UserContext, ids: Ids) -> dict[uuid.UUID, DeleteReferrer]:
+    """Describe entities and activities outside the set, hiding the ones the user can't read."""
+    readable = _readable_ids(db, user_context, ids)
+    rows = [*_load_entities(db, ids).values(), *_load_activities(db, ids).values()]
+    return {row.id: DeleteReferrer(**_described(row, readable)) for row in rows}
+
+
+def _tables_of(rows: Iterable[Entity | Activity]) -> dict[str, Ids]:
+    """Group the ids by every table of their joined inheritance chain."""
+    tables: dict[str, Ids] = defaultdict(set)
+    for row in rows:
+        for mapper in sa.inspect(row).mapper.iterate_to_root():
+            tables[mapper.class_.__tablename__].add(row.id)
+    return tables
 
 
 def _workflow_root(sweep: _Sweep, item_id: uuid.UUID) -> uuid.UUID:
     """Return the campaign of a dropped config or activity, or the item itself."""
     if item_id in sweep.activities:
-        configs = sweep.activity_used[item_id] & sweep.configs
+        configs = sweep.uses[item_id] & sweep.configs
         if not configs:
             return item_id
         item_id = min(configs)
@@ -360,16 +358,16 @@ def _blockers(
 
     workflows: dict[uuid.UUID, uuid.UUID] = {}
     for item_id in sorted(dropped):
-        if used := sweep.uses(item_id) & in_set:
+        if used := sweep.uses[item_id] & in_set:
             workflows.setdefault(_workflow_root(sweep, item_id), min(used))
     found.extend(
         (DeleteBlockerKind.workflow_input, item_id, root) for root, item_id in workflows.items()
     )
 
+    tables = _tables_of([*entities.values(), *activities.values()])
     for edge in edges_by_rule(DeleteRule.block):
         assert edge.referrer is not None  # ruff: ignore[assert]
-        targets = set(entities) if edge.target_table in ENTITY_TABLES else set(activities)
-        if not targets:
+        if not (targets := tables.get(edge.target_table)):
             continue
         for referrer_id, target_id in _pairs(
             db, sa.select(edge.referrer, edge.column).where(edge.column.in_(targets))
@@ -390,9 +388,6 @@ def _blockers(
         if not is_user_authorized_for_deletion(db, user_context, row, db_user=db_user)
     }
     found.extend((DeleteBlockerKind.not_allowed, item_id, None) for item_id in sorted(denied))
-
-    if len(in_set) > MAX_DELETE_ITEMS:
-        found.append((DeleteBlockerKind.too_many, None, None))
 
     referrers = _referrers(db, user_context, {r for _, _, r in found if r is not None})
     blockers = []
@@ -416,29 +411,21 @@ def _too_many_plan(
     roles: dict[uuid.UUID, DeleteItemRole],
 ) -> _Plan:
     """Return the plan of a set over the limit, without working out the rest of the set."""
-    entity_rows = _load_entities(db, entities)
     return _Plan(
         selected=selected,
-        entities=entity_rows,
+        entities=_load_entities(db, entities),
         activities=_load_activities(db, activities),
         roles=roles,
         blockers=[DeleteBlocker(kind=DeleteBlockerKind.too_many, item_id=None)],
-        selected_allowed=is_user_authorized_for_deletion(
-            db, user_context, entity_rows[selected.id]
-        ),
+        selected_allowed=is_user_authorized_for_deletion(db, user_context, selected),
     )
 
 
 def _plan(db: Session, user_context: UserContext, entity_id: uuid.UUID) -> _Plan:
-    selected = db.execute(
-        sa.select(Entity).where(Entity.id == entity_id, _readable(user_context, Entity))
-    ).scalar_one_or_none()
-    if selected is None:
-        raise ApiError(
-            message="Entity not found",
-            error_code=ApiErrorCode.ENTITY_NOT_FOUND,
-            http_status_code=HTTPStatus.NOT_FOUND,
-        )
+    with ensure_result("Entity not found"):
+        selected = db.execute(
+            sa.select(Entity).where(Entity.id == entity_id, _readable(user_context, Entity))
+        ).scalar_one()
 
     roles: dict[uuid.UUID, DeleteItemRole] = {selected.id: DeleteItemRole.selected}
     entities: Ids = {selected.id}
@@ -451,29 +438,23 @@ def _plan(db: Session, user_context: UserContext, entity_id: uuid.UUID) -> _Plan
                 Generation.generation_activity_id.in_(activities)
             ),
         )
-        for output_id in outputs - entities:
-            roles[output_id] = DeleteItemRole.output
+        roles |= dict.fromkeys(outputs - entities, DeleteItemRole.output)
         entities |= outputs
 
     while True:
+        if len(entities) + len(activities) > MAX_DELETE_ITEMS:
+            return _too_many_plan(db, user_context, selected, entities, activities, roles)
         owned = _owned_rows(db, entities) - entities
-        for owned_id in owned:
-            roles[owned_id] = DeleteItemRole.dependent
+        roles |= dict.fromkeys(owned, DeleteItemRole.dependent)
         entities |= owned
         sweep = _load_sweep(db, entities, activities)
         kept, dropped = _settle(sweep, entities | activities)
-        kept_configs = kept & sweep.configs
-        kept_activities = kept & sweep.activities
         if not owned and not kept:
             break
-        for config_id in kept_configs:
-            roles[config_id] = DeleteItemRole.config
-        for activity_id in kept_activities:
-            roles[activity_id] = DeleteItemRole.run
-        entities |= kept_configs
-        activities |= kept_activities
-        if len(entities) + len(activities) > MAX_DELETE_ITEMS:
-            return _too_many_plan(db, user_context, selected, entities, activities, roles)
+        roles |= dict.fromkeys(kept & sweep.configs, DeleteItemRole.config)
+        roles |= dict.fromkeys(kept & sweep.activities, DeleteItemRole.run)
+        entities |= kept & sweep.configs
+        activities |= kept & sweep.activities
 
     entity_rows = _load_entities(db, entities)
     activity_rows = _load_activities(db, activities)
@@ -497,37 +478,26 @@ def _plan(db: Session, user_context: UserContext, entity_id: uuid.UUID) -> _Plan
 
 def _plan_read(db: Session, user_context: UserContext, plan: _Plan) -> DeletePlanRead:
     """Return the plan as answered to the user, hiding the items they can't read."""
-    readable = _scalars(
-        db,
-        sa.select(Entity.id).where(Entity.id.in_(plan.entities), _readable(user_context, Entity)),
-    ) | _scalars(
-        db,
-        sa.select(Activity.id).where(
-            Activity.id.in_(plan.activities), _readable(user_context, Activity)
-        ),
-    )
+    readable = _readable_ids(db, user_context, [*plan.entities, *plan.activities])
     items = [
         DeletePlanItem(
-            id=row.id if row.id in readable else None,
-            type=row.type,
-            name=getattr(row, "name", None) if row.id in readable else None,
+            **_described(row, readable),
             role=plan.roles[row.id],
             authorized_public=row.authorized_public,
-            hidden=row.id not in readable,
         )
         for row in [*plan.entities.values(), *plan.activities.values()]
     ]
     order = list(DeleteItemRole)
     items.sort(key=lambda item: (order.index(item.role), item.type, str(item.id)))
     blockers: list[DeleteBlocker] = []
+    seen = set()
     for blocker in plan.blockers:
-        shown = (
-            blocker.model_copy(update={"item_id": None})
-            if blocker.item_id is not None and blocker.item_id not in readable
-            else blocker
-        )
-        if shown not in blockers:
-            blockers.append(shown)
+        item_id = blocker.item_id if blocker.item_id in readable else None
+        referrer = blocker.referrer
+        key = (blocker.kind, item_id, referrer and (referrer.id, referrer.type))
+        if key not in seen:
+            seen.add(key)
+            blockers.append(blocker.model_copy(update={"item_id": item_id}))
     return DeletePlanRead(
         entity_id=plan.selected.id,
         fingerprint=plan.fingerprint,
@@ -543,34 +513,36 @@ def read_delete_plan(
     return _plan_read(db, user_context, _plan(db, user_context, entity_id))
 
 
-def _points_at(db: Session, ids: Ids) -> dict[uuid.UUID, Ids]:
-    """Map each entity of the set to the entities of the set it must be deleted before."""
+def _pointed_by(db: Session, entities: dict[uuid.UUID, Entity]) -> dict[uuid.UUID, Ids]:
+    """Map each entity of the set to the entities of the set that must be deleted before it."""
+    pointed_by: dict[uuid.UUID, Ids] = defaultdict(set)
+    if len(entities) < 2:  # ruff: ignore[magic-value-comparison]
+        return pointed_by
+    tables = _tables_of(entities.values())
     pairs: list[tuple[sa.Column, sa.Column]] = list(orm_association_owners())
     for edge in foreign_key_edges():
-        if edge.referrer is None:
+        if edge.referrer is None or edge.target_table not in tables:
             continue
         fk = next(iter(edge.column.foreign_keys))
         # rows of an entity table always go first, so that the ORM deletes their base row; rows of
         # an association table only when the database doesn't cascade them
-        if edge.table.name in ENTITY_TABLES or fk.ondelete is None:
+        if edge.table.name in ENTITY_TABLES:
+            if edge.table.name in tables:
+                pairs.append((edge.referrer, edge.column))
+        elif fk.ondelete is None:
             pairs.append((edge.referrer, edge.column))
-    points_at: dict[uuid.UUID, Ids] = defaultdict(set)
     for referrer, target in pairs:
         for referrer_id, target_id in _pairs(
-            db, sa.select(referrer, target).where(referrer.in_(ids), target.in_(ids))
+            db, sa.select(referrer, target).where(referrer.in_(entities), target.in_(entities))
         ):
             if referrer_id != target_id:
-                points_at[referrer_id].add(target_id)
-    return points_at
+                pointed_by[target_id].add(referrer_id)
+    return pointed_by
 
 
 def _entity_layers(db: Session, entities: dict[uuid.UUID, Entity]) -> list[list[Entity]]:
     """Group the entities in layers to delete in order: a row before the rows it points at."""
-    pointed_by: dict[uuid.UUID, Ids] = defaultdict(set)
-    for referrer_id, targets in _points_at(db, set(entities)).items():
-        for target_id in targets:
-            pointed_by[target_id].add(referrer_id)
-
+    pointed_by = _pointed_by(db, entities)
     layers = []
     remaining = set(entities)
     while remaining:

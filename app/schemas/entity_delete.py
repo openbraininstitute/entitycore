@@ -39,17 +39,6 @@ class DeleteBlockerKind(StrEnum):
     too_many = auto()
 
 
-class DeletePlanItem(Schema):
-    """An item of the set; `id` and `name` are None when the user can't read it."""
-
-    id: uuid.UUID | None
-    type: EntityType | ActivityType
-    name: str | None
-    role: DeleteItemRole
-    authorized_public: bool
-    hidden: bool
-
-
 class DeleteReferrer(Schema):
     """An entity or activity outside the set; `id` and `name` are None when it's hidden."""
 
@@ -57,6 +46,13 @@ class DeleteReferrer(Schema):
     type: EntityType | ActivityType
     name: str | None
     hidden: bool
+
+
+class DeletePlanItem(DeleteReferrer):
+    """An item of the set; `id` and `name` are None when the user can't read it."""
+
+    role: DeleteItemRole
+    authorized_public: bool
 
 
 class DeleteBlocker(Schema):

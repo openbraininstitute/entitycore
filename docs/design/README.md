@@ -25,3 +25,4 @@ The status of each record is in its header.
 - [Add files to a directory asset](2026-11-directory-add-files.md)
 - [Replace the content of a file asset](2026-11-replaceable-assets.md)
 - [SpikeReportFile entity](2026-12-spike-report-file-entity.md)
+- [Listing of the workflows across types](2026-12-workflow-listing.md)

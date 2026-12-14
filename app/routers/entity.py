@@ -10,7 +10,7 @@ from app.dependencies.auth import UserContextDep
 from app.dependencies.common import InBrainRegionDep
 from app.dependencies.db import SessionDep
 from app.schemas.entity import EntityCountRead, EntityRead
-from app.service import entity as entity_service
+from app.service import entity as entity_service, workflow_run as workflow_run_service
 
 router = APIRouter(
     prefix="/entity",
@@ -37,6 +37,9 @@ def count_entities_by_type(
         entity_types=types,
         in_brain_region=in_brain_region,
     )
+
+
+router.get("/workflow-run", summary="List the workflow runs")(workflow_run_service.read_many)
 
 
 @router.get("/{id_}")

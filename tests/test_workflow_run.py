@@ -7,17 +7,27 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.config import settings
 from app.db.model import (
+    Asset,
     Circuit,
     Entity,
     PlatformUser,
+    Simulation,
     SimulationCampaign,
+    SimulationExecution,
     SingleNeuronSimulation,
+    TaskActivity,
     TaskConfig,
     WorkflowRun,
 )
 from app.db.types import (
+    ActivityStatus,
+    AssetLabel,
+    AssetStatus,
     CircuitScale,
+    ContentType,
     EntityLifecycleStatus,
+    StorageType,
+    TaskActivityType,
     TaskConfigType,
     WorkflowType,
 )
@@ -126,13 +136,14 @@ def _auth(user_id, *, minutes, project_id=PROJECT_ID, public=False):
 
 @pytest.fixture
 def add_task_config(db, user_id):
-    def _add(name, task_config_type, *, minutes=0, **kwargs):
+    def _add(name, task_config_type, *, minutes=0, generator_id=None, **kwargs):
         return add_db(
             db,
             TaskConfig(
                 name=name,
                 description=f"{name} description",
                 task_config_type=task_config_type,
+                task_config_generator_id=generator_id,
                 meta={},
                 **_auth(kwargs.pop("created_by_id", user_id), minutes=minutes, **kwargs),
             ),
@@ -243,7 +254,9 @@ def test_read_many(client, workflows, user_id):
         "update_date": "2026-01-01T00:01:00Z",
         "created_by": rows["memodel-build"]["created_by"],
         "updated_by": rows["memodel-build"]["updated_by"],
+        "execution_status_counts": {},
     }
+    assert all(row["execution_status_counts"] == {} for row in data)
     assert rows["memodel-build"]["created_by"]["id"] == str(user_id)
     assert rows["memodel-build"]["updated_by"]["id"] == str(user_id)
     assert rows["mesh-extraction"]["workflow_type"] == "circuit_extraction__campaign"
@@ -494,3 +507,283 @@ def test_entity_routes_not_shadowed(client, workflows):
     assert data["id"] == entity_id
     data = assert_request(client.get, url="/entity/counts", params={"types": ["circuit"]}).json()
     assert data["circuit"] == 2
+
+
+@pytest.fixture
+def add_execution(db, user_id):
+    def _add(model, child_id, status, *, minutes, project_id=PROJECT_ID, public=False, **kwargs):
+        return add_db(
+            db,
+            model(
+                status=status,
+                used=[db.get(Entity, child_id)],
+                **kwargs,
+                **_auth(user_id, minutes=minutes, project_id=project_id, public=public),
+            ),
+        ).id
+
+    return _add
+
+
+@pytest.fixture
+def add_task_execution(add_execution):
+    def _add(child_id, status, *, minutes=0, **kwargs):
+        return add_execution(
+            TaskActivity,
+            child_id,
+            status,
+            minutes=minutes,
+            task_activity_type=TaskActivityType.memodel_build__execution,
+            **kwargs,
+        )
+
+    return _add
+
+
+@pytest.fixture
+def add_asset(db, user_id):
+    def _add(entity_id, label, *, status=AssetStatus.CREATED, is_directory=False, parent_id=None):
+        path = f"{label}-{uuid.uuid4()}"
+        return add_db(
+            db,
+            Asset(
+                path=path,
+                full_path=f"private/{entity_id}/{path}",
+                status=status,
+                is_directory=is_directory,
+                content_type=ContentType.directory if is_directory else ContentType.json,
+                size=1,
+                sha256_digest=None,
+                meta={},
+                entity_id=entity_id,
+                label=label,
+                parent_id=parent_id,
+                storage_type=StorageType.aws_s3_internal,
+                created_by_id=user_id,
+                updated_by_id=user_id,
+            ),
+        ).id
+
+    return _add
+
+
+@pytest.fixture
+def add_simulation(db, user_id, add_asset):
+    def _add(campaign_id, circuit_id, *, config_status, **kwargs):
+        simulation_id = add_db(
+            db,
+            Simulation(
+                name="simulation",
+                description="simulation",
+                entity_id=circuit_id,
+                simulation_campaign_id=campaign_id,
+                scan_parameters={},
+                number_neurons=1,
+                **_auth(user_id, minutes=0, **kwargs),
+            ),
+        ).id
+        if config_status is not None:
+            add_asset(simulation_id, AssetLabel.sonata_simulation_config, status=config_status)
+        return simulation_id
+
+    return _add
+
+
+def _counts(client, **params):
+    data = assert_request(client.get, url=ROUTE, params=params).json()["data"]
+    return {row["name"]: row["execution_status_counts"] for row in data}
+
+
+def test_execution_status_counts_of_task_config_campaign(
+    client, add_task_config, add_task_execution
+):
+    campaign_id = add_task_config("campaign", TaskConfigType.memodel_build__campaign, minutes=1)
+    add_task_config("no-children", TaskConfigType.memodel_build__campaign, minutes=2)
+
+    def add_child(**kwargs):
+        return add_task_config(
+            "child", TaskConfigType.memodel_build__config, generator_id=campaign_id, **kwargs
+        )
+
+    add_child()
+    add_task_execution(add_child(), ActivityStatus.running)
+    rerun_done = add_child()
+    add_task_execution(rerun_done, ActivityStatus.error, minutes=1)
+    add_task_execution(rerun_done, ActivityStatus.done, minutes=2)
+    rerun_error = add_child()
+    add_task_execution(rerun_error, ActivityStatus.done, minutes=1)
+    add_task_execution(rerun_error, ActivityStatus.error, minutes=2)
+    # the executions of other projects are counted only if public
+    add_task_execution(add_child(), ActivityStatus.done, project_id=UNRELATED_PROJECT_ID)
+    add_task_execution(
+        add_child(), ActivityStatus.done, project_id=UNRELATED_PROJECT_ID, public=True
+    )
+
+    assert _counts(client) == {
+        "no-children": {},
+        "campaign": {"created": 2, "running": 1, "done": 2, "error": 1},
+    }
+
+
+def test_execution_status_counts_of_simulation_campaign(
+    client,
+    circuit,
+    memodel_id,
+    add_simulation_campaign,
+    add_simulation,
+    add_execution,
+    add_asset,
+):
+    campaign_id = add_simulation_campaign("campaign", circuit.id, minutes=1)
+    add_simulation_campaign("no-children", memodel_id, minutes=2)
+
+    def add_child(*, config_status=AssetStatus.CREATED, status=None):
+        simulation_id = add_simulation(campaign_id, circuit.id, config_status=config_status)
+        for minutes, execution_status in enumerate(status or []):
+            add_execution(SimulationExecution, simulation_id, execution_status, minutes=minutes)
+        return simulation_id
+
+    add_child()
+    # without a downloadable simulation config, a simulation can't run
+    add_child(config_status=None)
+    add_child(config_status=AssetStatus.UPLOADING)
+    add_child(config_status=None, status=[ActivityStatus.done])
+    add_asset(add_child(config_status=None), AssetLabel.custom_node_sets)
+    # a file in a directory isn't a simulation config, whatever its label
+    directory_simulation_id = add_child(config_status=None)
+    add_asset(
+        directory_simulation_id,
+        AssetLabel.sonata_simulation_config,
+        parent_id=add_asset(
+            directory_simulation_id, AssetLabel.custom_node_sets, is_directory=True
+        ),
+    )
+    add_child(status=[ActivityStatus.done, ActivityStatus.error])
+    add_child(status=[ActivityStatus.pending])
+
+    assert _counts(client) == {
+        "no-children": {},
+        "campaign": {"created": 1, "pending": 1, "done": 1, "error": 5},
+    }
+
+
+def test_execution_status_counts_latest_readable_execution(
+    client, add_task_config, add_task_execution
+):
+    campaign_id = add_task_config("campaign", TaskConfigType.memodel_build__campaign)
+    child_id = add_task_config(
+        "child", TaskConfigType.memodel_build__config, generator_id=campaign_id
+    )
+    add_task_execution(child_id, ActivityStatus.done, minutes=1)
+    add_task_execution(child_id, ActivityStatus.error, minutes=2, project_id=UNRELATED_PROJECT_ID)
+
+    assert _counts(client) == {"campaign": {"done": 1}}
+
+
+def test_execution_status_counts_same_creation_date(client, add_task_config, add_task_execution):
+    """The execution with the highest id wins, to make the status deterministic."""
+    campaign_id = add_task_config("campaign", TaskConfigType.memodel_build__campaign)
+    child_id = add_task_config(
+        "child", TaskConfigType.memodel_build__config, generator_id=campaign_id
+    )
+    add_task_execution(child_id, ActivityStatus.error, id=uuid.UUID(int=2))
+    add_task_execution(child_id, ActivityStatus.cancelled, id=uuid.UUID(int=3))
+    add_task_execution(child_id, ActivityStatus.done, id=uuid.UUID(int=1))
+
+    assert _counts(client) == {"campaign": {"cancelled": 1}}
+
+
+def test_execution_status_counts_activity_type(
+    client,
+    circuit,
+    add_task_config,
+    add_task_execution,
+    add_simulation_campaign,
+    add_simulation,
+    add_execution,
+):
+    task_campaign_id = add_task_config(
+        "task-campaign", TaskConfigType.memodel_build__campaign, minutes=1
+    )
+    child_id = add_task_config(
+        "child", TaskConfigType.memodel_build__config, generator_id=task_campaign_id
+    )
+    add_task_execution(child_id, ActivityStatus.done, minutes=1)
+    add_execution(SimulationExecution, child_id, ActivityStatus.error, minutes=2)
+
+    simulation_campaign_id = add_simulation_campaign("simulation-campaign", circuit.id, minutes=2)
+    simulation_id = add_simulation(
+        simulation_campaign_id, circuit.id, config_status=AssetStatus.CREATED
+    )
+    add_execution(SimulationExecution, simulation_id, ActivityStatus.done, minutes=1)
+    add_task_execution(simulation_id, ActivityStatus.error, minutes=2)
+
+    assert _counts(client) == {
+        "simulation-campaign": {"done": 1},
+        "task-campaign": {"done": 1},
+    }
+
+
+def test_execution_status_counts_visibility(
+    clients,
+    root_circuit,
+    add_task_config,
+    add_task_execution,
+    add_simulation_campaign,
+    add_simulation,
+    add_execution,
+):
+    """Only the children and the executions readable in the project of the headers are counted."""
+    task_campaign_id = add_task_config(
+        "task-campaign", TaskConfigType.memodel_build__campaign, minutes=1, public=True
+    )
+
+    def add_task_child(**kwargs):
+        return add_task_config(
+            "child", TaskConfigType.memodel_build__config, generator_id=task_campaign_id, **kwargs
+        )
+
+    add_task_execution(add_task_child(public=True), ActivityStatus.done)
+    add_task_child()
+    add_task_child(project_id=UNRELATED_PROJECT_ID)
+
+    simulation_campaign_id = add_simulation_campaign(
+        "simulation-campaign", root_circuit.id, minutes=2, public=True
+    )
+
+    def add_simulation_child(**kwargs):
+        return add_simulation(
+            simulation_campaign_id, root_circuit.id, config_status=AssetStatus.CREATED, **kwargs
+        )
+
+    add_execution(
+        SimulationExecution, add_simulation_child(public=True), ActivityStatus.done, minutes=0
+    )
+    add_simulation_child()
+    add_simulation_child(project_id=UNRELATED_PROJECT_ID)
+
+    assert _counts(clients.user_1) == {
+        "simulation-campaign": {"created": 1, "done": 1},
+        "task-campaign": {"created": 1, "done": 1},
+    }
+    assert _counts(clients.user_2) == {
+        "simulation-campaign": {"created": 2},
+        "task-campaign": {"created": 2},
+    }
+    assert _counts(clients.no_project) == {
+        "simulation-campaign": {"created": 1},
+        "task-campaign": {"created": 1},
+    }
+
+
+def test_execution_status_counts_without_data(client, add_task_config, add_task_execution):
+    campaign_id = add_task_config("campaign", TaskConfigType.memodel_build__campaign)
+    add_task_execution(
+        add_task_config("child", TaskConfigType.memodel_build__config, generator_id=campaign_id),
+        ActivityStatus.done,
+    )
+    response = assert_request(
+        client.get, url=ROUTE, params={"page_size": 0, "with_facets": True}
+    ).json()
+    assert response["data"] == []
+    assert response["pagination"]["total_items"] == 1

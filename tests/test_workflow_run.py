@@ -541,7 +541,34 @@ def add_task_execution(add_execution):
 
 
 @pytest.fixture
-def add_simulation(db, user_id):
+def add_asset(db, user_id):
+    def _add(entity_id, label, *, status=AssetStatus.CREATED, is_directory=False, parent_id=None):
+        path = f"{label}-{uuid.uuid4()}"
+        return add_db(
+            db,
+            Asset(
+                path=path,
+                full_path=f"private/{entity_id}/{path}",
+                status=status,
+                is_directory=is_directory,
+                content_type=ContentType.directory if is_directory else ContentType.json,
+                size=1,
+                sha256_digest=None,
+                meta={},
+                entity_id=entity_id,
+                label=label,
+                parent_id=parent_id,
+                storage_type=StorageType.aws_s3_internal,
+                created_by_id=user_id,
+                updated_by_id=user_id,
+            ),
+        ).id
+
+    return _add
+
+
+@pytest.fixture
+def add_simulation(db, user_id, add_asset):
     def _add(campaign_id, circuit_id, *, config_status, **kwargs):
         simulation_id = add_db(
             db,
@@ -556,24 +583,7 @@ def add_simulation(db, user_id):
             ),
         ).id
         if config_status is not None:
-            add_db(
-                db,
-                Asset(
-                    path="simulation_config.json",
-                    full_path=f"private/{simulation_id}/simulation_config.json",
-                    status=config_status,
-                    is_directory=False,
-                    content_type=ContentType.json,
-                    size=1,
-                    sha256_digest=None,
-                    meta={},
-                    entity_id=simulation_id,
-                    label=AssetLabel.sonata_simulation_config,
-                    storage_type=StorageType.aws_s3_internal,
-                    created_by_id=user_id,
-                    updated_by_id=user_id,
-                ),
-            )
+            add_asset(simulation_id, AssetLabel.sonata_simulation_config, status=config_status)
         return simulation_id
 
     return _add
@@ -616,7 +626,13 @@ def test_execution_status_counts_of_task_config_campaign(
 
 
 def test_execution_status_counts_of_simulation_campaign(
-    client, circuit, memodel_id, add_simulation_campaign, add_simulation, add_execution
+    client,
+    circuit,
+    memodel_id,
+    add_simulation_campaign,
+    add_simulation,
+    add_execution,
+    add_asset,
 ):
     campaign_id = add_simulation_campaign("campaign", circuit.id, minutes=1)
     add_simulation_campaign("no-children", memodel_id, minutes=2)
@@ -625,18 +641,29 @@ def test_execution_status_counts_of_simulation_campaign(
         simulation_id = add_simulation(campaign_id, circuit.id, config_status=config_status)
         for minutes, execution_status in enumerate(status or []):
             add_execution(SimulationExecution, simulation_id, execution_status, minutes=minutes)
+        return simulation_id
 
     add_child()
     # without a downloadable simulation config, a simulation can't run
     add_child(config_status=None)
     add_child(config_status=AssetStatus.UPLOADING)
     add_child(config_status=None, status=[ActivityStatus.done])
+    add_asset(add_child(config_status=None), AssetLabel.custom_node_sets)
+    # a file in a directory isn't a simulation config, whatever its label
+    directory_simulation_id = add_child(config_status=None)
+    add_asset(
+        directory_simulation_id,
+        AssetLabel.sonata_simulation_config,
+        parent_id=add_asset(
+            directory_simulation_id, AssetLabel.custom_node_sets, is_directory=True
+        ),
+    )
     add_child(status=[ActivityStatus.done, ActivityStatus.error])
     add_child(status=[ActivityStatus.pending])
 
     assert _counts(client) == {
         "no-children": {},
-        "campaign": {"created": 1, "pending": 1, "done": 1, "error": 3},
+        "campaign": {"created": 1, "pending": 1, "done": 1, "error": 5},
     }
 
 
@@ -651,6 +678,19 @@ def test_execution_status_counts_latest_readable_execution(
     add_task_execution(child_id, ActivityStatus.error, minutes=2, project_id=UNRELATED_PROJECT_ID)
 
     assert _counts(client) == {"campaign": {"done": 1}}
+
+
+def test_execution_status_counts_same_creation_date(client, add_task_config, add_task_execution):
+    """The execution with the highest id wins, to make the status deterministic."""
+    campaign_id = add_task_config("campaign", TaskConfigType.memodel_build__campaign)
+    child_id = add_task_config(
+        "child", TaskConfigType.memodel_build__config, generator_id=campaign_id
+    )
+    add_task_execution(child_id, ActivityStatus.error, id=uuid.UUID(int=2))
+    add_task_execution(child_id, ActivityStatus.cancelled, id=uuid.UUID(int=3))
+    add_task_execution(child_id, ActivityStatus.done, id=uuid.UUID(int=1))
+
+    assert _counts(client) == {"campaign": {"cancelled": 1}}
 
 
 def test_execution_status_counts_activity_type(

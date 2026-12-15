@@ -65,8 +65,9 @@ def _execution_status_counts(
       using it;
     - only the children and the executions readable with `project_id` are counted;
     - the status of a child is the status of its latest execution, by creation date then id;
-    - a child without execution is `created`, except a simulation without a SONATA simulation
-      config asset in status `created`, which is `error` because it can't run.
+    - every child is counted, whatever its `lifecycle_status` and its type;
+    - a child without execution is `created`, except a simulation without a top-level SONATA
+      simulation config asset in status `created`, which is `error` because it can't run.
 
     Statuses without children are omitted, and runs without children are missing.
     """

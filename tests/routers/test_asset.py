@@ -943,9 +943,10 @@ def entity_assets(client, entity, tmp_path) -> dict[str, dict]:
     return assets
 
 
-@pytest.mark.parametrize(
-    ("params", "expected"),
-    [
+@pytest.mark.usefixtures("entity_assets")
+def test_get_entity_assets__filter_and_sort(clients, entity, subtests):
+    # subtests instead of parametrize, to build the entity_assets fixture once
+    cases = [
         ({}, ["c.h5", "a.asc", "b.swc"]),
         ({"label": "morphology"}, ["a.asc", "b.swc"]),
         ({"label__in": ["morphology_with_spines"]}, ["c.h5"]),
@@ -966,15 +967,16 @@ def entity_assets(client, entity, tmp_path) -> dict[str, dict]:
         ({"order_by": "-size"}, ["b.swc", "c.h5", "a.asc"]),
         ({"order_by": "creation_date"}, ["b.swc", "a.asc", "c.h5"]),
         ({"order_by": "update_date"}, ["b.swc", "a.asc", "c.h5"]),
-    ],
-)
-@pytest.mark.usefixtures("entity_assets")
-def test_get_entity_assets__filter_and_sort(clients, entity, params, expected):
-    for client, prefix in [(clients.user_1, ""), (clients.admin, "/admin")]:
-        data = assert_request(
-            client.get, url=f"{prefix}{route(entity.type)}/{entity.id}/assets", params=params
-        ).json()["data"]
-        assert [d["path"] for d in data] == expected
+    ]
+    for params, expected in cases:
+        for client, prefix in [(clients.user_1, ""), (clients.admin, "/admin")]:
+            with subtests.test(params=params, admin=bool(prefix)):
+                data = assert_request(
+                    client.get,
+                    url=f"{prefix}{route(entity.type)}/{entity.id}/assets",
+                    params=params,
+                ).json()["data"]
+                assert [d["path"] for d in data] == expected
 
 
 @pytest.mark.parametrize("field", ["meta", "label", "content_type"])

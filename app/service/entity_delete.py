@@ -570,6 +570,9 @@ def _flush(db: Session) -> None:
     Relationships loaded with the plan (e.g. the calibration result of an ME-model, joined) still
     point at the rows deleted by this step: expiring them makes the ORM cascades of the next steps
     read them again instead of deleting the same rows twice.
+
+    A database error is logged with the 409 as its cause, not returned: its text names tables and
+    ids the plan may hide from the user.
     """
     try:
         db.flush()
@@ -579,7 +582,6 @@ def _flush(db: Session) -> None:
             message="The entity cannot be deleted because of a reference not covered by the plan",
             error_code=ApiErrorCode.ENTITY_DELETE_BLOCKED,
             http_status_code=HTTPStatus.CONFLICT,
-            details=str(getattr(err, "orig", None) or err),
         ) from err
 
 

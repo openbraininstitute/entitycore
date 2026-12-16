@@ -453,6 +453,8 @@ def test_missing_rule_rolls_everything_back(db, client, s3, monkeypatch, memodel
     error = _delete(client, morphology_id, plan["fingerprint"], expected_status_code=409)
 
     assert error["error_code"] == "ENTITY_DELETE_BLOCKED"
+    assert error["details"] is None
+    assert "constraint" not in str(error)
     assert _exists(db, Entity, morphology_id)
     assert _exists(db, Entity, validation_id)
     assert _exists(db, Entity, memodel_id)

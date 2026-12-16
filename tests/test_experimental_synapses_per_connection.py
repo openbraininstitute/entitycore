@@ -36,7 +36,7 @@ def json_data(brain_region_id, subject_id, license_id, mtype_class_id):
         "subject_id": subject_id,
         "description": "my-description",
         "name": "my-name",
-        "legacy_id": "Test Legacy ID",
+        "legacy_id": ["Test Legacy ID"],
         "license_id": license_id,
         "pre_region_id": brain_region_id,
         "post_region_id": brain_region_id,

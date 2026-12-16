@@ -6,7 +6,7 @@ from app.schemas.utils import make_update_schema
 
 
 class BrainAtlasRegionBaseMixin:
-    volume: float | None = None
+    volume: float | None
     is_leaf_region: bool
 
     brain_atlas_id: uuid.UUID

@@ -5,7 +5,7 @@ from app.schemas.utils import make_update_schema
 
 
 class AnalysisNotebookEnvironmentBaseMixin:
-    runtime_info: RuntimeInfo | None = None
+    runtime_info: RuntimeInfo | None
 
 
 class AnalysisNotebookEnvironmentCreate(

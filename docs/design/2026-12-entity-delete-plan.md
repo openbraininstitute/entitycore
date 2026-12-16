@@ -35,7 +35,7 @@ GET    /entity/{id}/delete-plan
 DELETE /entity/{id}?fingerprint=<from the plan>
 ```
 
-The plan returns the items (`id`, `type`, `name`, `role`: selected, dependent, output, config, run, and `authorized_public`; `id` and `name` are null with `hidden: true` when the user cannot read the item), the blockers (`kind`: used_by_entity, workflow_input, running, not_allowed, too_many; the blocked item; and the referrer, or only its type with `hidden: true` when the user cannot read it), and a fingerprint: the sha256 of the sorted `type:id` list. The delete works the plan out again in the same transaction. It answers 403 when the user may not delete the selected entity itself, 409 `ENTITY_DELETE_PLAN_CHANGED` with the new plan when the fingerprint differs, 409 `ENTITY_DELETE_BLOCKED` with the blockers when anything blocks, and otherwise deletes every item and returns their ids.
+The plan returns the items the user can read (`id`, `type`, `name`, `role`: selected, dependent, output, config, run, and `authorized_public`) and the number of the others (`hidden_items`), the blockers (`kind`: used_by_entity, workflow_input, running, not_allowed, too_many; the blocked item, null when the user cannot read it; and the referrer, or only its type with `hidden: true` when the user cannot read it), and a fingerprint of the whole set, hidden items included: the sha256 of the sorted `type:id` list. The delete works the plan out again in the same transaction. It answers 403 when the user may not delete the selected entity itself, 409 `ENTITY_DELETE_PLAN_CHANGED` with the new plan when the fingerprint differs, 409 `ENTITY_DELETE_BLOCKED` with the blockers when anything blocks, and otherwise deletes every item and returns their ids.
 
 Like `GET /entity/{id}`, both routes ignore the project headers: the selected entity must be public or in one of the user's projects, and the same rule decides which referrers are named. `is_user_authorized_for_deletion` already works across the user's projects, so the plan doesn't depend on the project the client happens to send.
 
@@ -50,9 +50,9 @@ The set is a closure over four rules:
 
 Each of the 56 keys has one of four classes in `app/db/delete_rules.py`: owned, block, a link row removed by the database or the ORM, or a provenance or config edge used by the rules above. A test builds the key list from `Base.metadata` and fails when a key has no class, so a new foreign key cannot reach production without a decision.
 
-Every item must pass `is_user_authorized_for_deletion`. An activity that is created, pending or running blocks. More than 1000 items block.
+Every item must pass `is_user_authorized_for_deletion`. An activity that is created, pending or running blocks. More than 1000 items block, and so do more than 2000 task configs and activities touching the set: the plan stops there, so reading it for a much-used public entity stays cheap.
 
-The delete uses `db.delete` on each row, in order: activities first, then configs (children before their generator), then entities in the topological order of the keys between them. Rows go through the ORM so the base rows of joined subtypes and the storage cleanup of assets work as for a single delete. Any integrity error rolls the whole set back.
+The delete uses `db.delete` on each row, in order: activities first, then configs (children before their generator), then entities in the topological order of the keys between them. Rows go through the ORM so the base rows of joined subtypes and the storage cleanup of assets work as for a single delete. Any integrity error rolls the whole set back and answers 409, without the database message, which can name rows the plan hides.
 
 ## Alternatives considered
 
@@ -68,6 +68,7 @@ The delete uses `db.delete` on each row, in order: activities first, then config
 - A config that never ran and only uses the entity is deleted with it.
 - Service maintainers can delete public items through this route, as they can through the per-type routes.
 - Validation results deleted through this route go through the ORM, so their base `entity` row and their assets go too. The per-type cascade keeps its current behaviour.
+- `TaskConfig.inputs`, `Simulation.recording_arrays`, `SkeletonizationCampaign.input_meshes` and `IonChannelModelingCampaign.input_recordings` leave their association rows to the database cascade, as `Activity.used` and `generated` do. The per-type deletes remove the same rows as before.
 - A migration adds indexes on referencing columns the plan queries in reverse: `memodel.emodel_id`, `memodel.morphology_id`, `emodel.exemplar_morphology_id`, `simulatable_extracellular_recording_array.circuit_id`, the two `analysis_notebook_execution` keys, and `entity__task_config.task_config_id` (the second column of its primary key, used to read the inputs of a config).
 - No change for existing clients.
 

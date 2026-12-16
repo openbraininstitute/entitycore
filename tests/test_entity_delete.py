@@ -470,6 +470,22 @@ def test_not_found(client, memodel_id):
     )
 
 
+def test_too_many_workflows(db, client, monkeypatch, em_cell_mesh, morphology_id):
+    for _ in range(3):
+        _task_activity(
+            client, "skeletonization__execution", used=[em_cell_mesh.id], generated=[morphology_id]
+        )
+    monkeypatch.setattr(entity_delete, "MAX_SWEEP_ITEMS", 2)
+
+    plan = _plan(client, em_cell_mesh.id)
+
+    assert _roles(plan) == {str(em_cell_mesh.id): "selected"}
+    assert plan["blockers"] == [{"kind": "too_many", "item_id": None, "referrer": None}]
+    error = _delete(client, em_cell_mesh.id, plan["fingerprint"], expected_status_code=409)
+    assert error["error_code"] == "ENTITY_DELETE_BLOCKED"
+    assert _exists(db, Entity, em_cell_mesh.id)
+
+
 def test_too_many(db, client, monkeypatch, memodel_id):
     validation_ids = [_validation_result(client, memodel_id, f"vr-{i}") for i in range(3)]
     monkeypatch.setattr(entity_delete, "MAX_DELETE_ITEMS", 2)

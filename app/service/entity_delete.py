@@ -50,6 +50,8 @@ from app.schemas.entity_delete import (
 )
 
 MAX_DELETE_ITEMS = 1000
+MAX_SWEEP_ITEMS = 2000
+"""Task configs and activities touching the set that one plan may look at, not less than above."""
 
 UNFINISHED_STATUSES = frozenset(
     {ActivityStatus.created, ActivityStatus.pending, ActivityStatus.running}
@@ -213,8 +215,11 @@ def _add_activity_edges(db: Session, sweep: _Sweep, activities: Ids) -> Ids:
     return _scalars(db, sa.select(TaskConfig.id).where(TaskConfig.id.in_(generated)))
 
 
-def _load_sweep(db: Session, entities: Ids, activities: Ids) -> _Sweep:
-    """Collect the task configs and activities touching the set, and what they touch."""
+def _load_sweep(db: Session, entities: Ids, activities: Ids) -> _Sweep | None:
+    """Collect the task configs and activities touching the set, and what they touch.
+
+    Return None as soon as there are more than `MAX_SWEEP_ITEMS`, before querying what they touch.
+    """
     sweep = _Sweep()
     in_set = entities | activities
     new_configs = _scalars(
@@ -238,6 +243,8 @@ def _load_sweep(db: Session, entities: Ids, activities: Ids) -> _Sweep:
     while new_configs or new_activities:
         sweep.configs |= new_configs
         sweep.activities |= new_activities
+        if len(sweep.configs) + len(sweep.activities) > MAX_SWEEP_ITEMS:
+            return None
         children, runs = (
             _add_config_edges(db, sweep, new_configs) if new_configs else (set(), set())
         )
@@ -453,6 +460,8 @@ def _plan(db: Session, user_context: UserContext, entity_id: uuid.UUID) -> _Plan
         roles |= dict.fromkeys(owned, DeleteItemRole.dependent)
         entities |= owned
         sweep = _load_sweep(db, entities, activities)
+        if sweep is None:
+            return _too_many_plan(db, user_context, selected, entities, activities, roles)
         kept, dropped = _settle(sweep, entities | activities)
         if not owned and not kept:
             break

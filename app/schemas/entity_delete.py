@@ -29,7 +29,8 @@ class DeleteBlockerKind(StrEnum):
     - workflow_input: a workflow uses an item and has runs or outputs outside the set.
     - running: an activity of the set is created, pending or running.
     - not_allowed: the user may not delete an item.
-    - too_many: the set has more items than one request may delete.
+    - too_many: the set has more items than one request may delete, or more task configs and
+      activities touch it than one plan may look at.
     """
 
     used_by_entity = auto()

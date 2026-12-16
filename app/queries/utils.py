@@ -81,7 +81,11 @@ def get_person(db: Session, sub_id: uuid.UUID) -> Person | None:
 
 
 def is_user_authorized_for_deletion(  # ruff:ignore[too-many-return-statements]
-    db: Session, user_context: UserContext, obj: Identifiable
+    db: Session,
+    user_context: UserContext,
+    obj: Identifiable,
+    *,
+    db_user: PlatformUser | None = None,
 ) -> bool:
     if settings.APP_DISABLE_AUTH:
         return True
@@ -104,7 +108,7 @@ def is_user_authorized_for_deletion(  # ruff:ignore[too-many-return-statements]
 
     # Project members may delete only the private entities they themselves created
     if project_id in user_context.member_project_ids and (
-        db_user := get_user(db, user_context.profile.subject)
+        db_user := db_user or get_user(db, user_context.profile.subject)
     ):
         return db_user.id == obj.created_by_id
 

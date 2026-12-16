@@ -309,20 +309,20 @@ def _readable_ids(db: Session, user_context: UserContext, ids: Iterable[uuid.UUI
     )
 
 
+_HIDDEN_REFERRER = DeleteReferrer(id=None, type=None, name=None, hidden=True)
+
+
 def _referrers(db: Session, user_context: UserContext, ids: Ids) -> dict[uuid.UUID, DeleteReferrer]:
-    """Describe entities and activities outside the set, hiding the ones the user can't read."""
+    """Describe entities and activities outside the set; the ones the user can't read are hidden."""
     readable = _readable_ids(db, user_context, ids)
-    rows = [*_load_entities(db, ids).values(), *_load_activities(db, ids).values()]
-    referrers = {}
-    for row in rows:
-        hidden = row.id not in readable
-        referrers[row.id] = DeleteReferrer(
-            id=None if hidden else row.id,
-            type=row.type,
-            name=None if hidden else getattr(row, "name", None),
-            hidden=hidden,
+    rows = [*_load_entities(db, readable).values(), *_load_activities(db, readable).values()]
+    described = {
+        row.id: DeleteReferrer(
+            id=row.id, type=row.type, name=getattr(row, "name", None), hidden=False
         )
-    return referrers
+        for row in rows
+    }
+    return {item_id: described.get(item_id, _HIDDEN_REFERRER) for item_id in ids}
 
 
 def _tables_of(rows: Iterable[Entity | Activity]) -> dict[str, Ids]:
@@ -405,8 +405,8 @@ def _blockers(
     blockers = []
     seen = set()
     for kind, item_id, referrer_id in found:
-        referrer = referrers.get(referrer_id) if referrer_id else None
-        key = (kind, item_id, referrer_id if referrer is None or not referrer.hidden else None)
+        referrer = referrers[referrer_id] if referrer_id else None
+        key = (kind, item_id, referrer.id if referrer else None)
         if key in seen:
             continue
         seen.add(key)
@@ -512,7 +512,7 @@ def _plan_read(db: Session, user_context: UserContext, plan: _Plan) -> DeletePla
     for blocker in plan.blockers:
         item_id = blocker.item_id if blocker.item_id in readable else None
         referrer = blocker.referrer
-        key = (blocker.kind, item_id, referrer and (referrer.id, referrer.type))
+        key = (blocker.kind, item_id, referrer.id if referrer else None)
         if key not in seen:
             seen.add(key)
             blockers.append(blocker.model_copy(update={"item_id": item_id}))

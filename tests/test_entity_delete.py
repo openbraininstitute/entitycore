@@ -356,9 +356,14 @@ def test_hidden_referrer(db, clients, memodel_id, public_morphology_id, public_e
 
     assert [b["referrer"] for b in plan["blockers"]] == [
         {"id": public_emodel_id, "type": "emodel", "name": "name", "hidden": False},
-        {"id": None, "type": "memodel", "name": None, "hidden": True},
+        {"id": None, "type": None, "name": None, "hidden": True},
     ]
-    assert str(hidden_id) not in str(plan)
+    error = _delete(
+        clients.maintainer_1, public_morphology_id, plan["fingerprint"], expected_status_code=409
+    )
+    for answer in [plan, error]:
+        assert str(hidden_id) not in str(answer)
+        assert "memodel" not in str(answer)
 
 
 def test_hidden_item(db, clients, public_em_cell_mesh, user_id):
@@ -460,7 +465,7 @@ def test_missing_rule_rolls_everything_back(db, client, s3, monkeypatch, memodel
     assert s3_key_exists(s3, key=asset_path)
 
 
-def test_not_found(client, memodel_id):
+def test_not_found(db, client, memodel_id):
     _plan(client, PROJECT_ID, expected_status_code=404)
     _delete(client, PROJECT_ID, "0" * 64, expected_status_code=404)
     assert_request(
@@ -468,6 +473,7 @@ def test_not_found(client, memodel_id):
         url=f"/entity/{memodel_id}",
         expected_status_code=422,
     )
+    assert _exists(db, Entity, memodel_id)
 
 
 def test_too_many_workflows(db, client, monkeypatch, em_cell_mesh, morphology_id):

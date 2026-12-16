@@ -41,10 +41,10 @@ class DeleteBlockerKind(StrEnum):
 
 
 class DeleteReferrer(Schema):
-    """An entity or activity outside the set; `id` and `name` are None when it's hidden."""
+    """An entity or activity outside the set; `id`, `type` and `name` are None when it's hidden."""
 
     id: uuid.UUID | None
-    type: EntityType | ActivityType
+    type: EntityType | ActivityType | None
     name: str | None
     hidden: bool
 

@@ -47,7 +47,7 @@ def json_data(brain_region_id, subject_id, license_id):
         "subject_id": subject_id,
         "description": "my-description",
         "name": "my-name",
-        "legacy_id": "Test Legacy ID",
+        "legacy_id": ["Test Legacy ID"],
         "license_id": license_id,
         "measurements": [
             {
@@ -91,6 +91,22 @@ def model_id(create_id):
 def test_create_one(client, json_data):
     data = assert_request(client.post, url=ROUTE, json=json_data).json()
     _assert_read_response(data, json_data)
+
+
+def test_create_one_legacy_id(db, client, json_data):
+    entity_id = assert_request(client.post, url=ROUTE, json=json_data).json()["id"]
+    assert db.get(MODEL_CLASS, entity_id).legacy_id == ["Test Legacy ID"]
+
+    json_data.pop("legacy_id")
+    entity_id = assert_request(client.post, url=ROUTE, json=json_data).json()["id"]
+    assert db.get(MODEL_CLASS, entity_id).legacy_id is None
+
+    assert_request(
+        client.post,
+        url=ROUTE,
+        json=json_data | {"legacy_id": "Test Legacy ID"},
+        expected_status_code=422,
+    )
 
 
 def test_admin_create_one(db, clients, json_data, mock_virtual_lab_api):

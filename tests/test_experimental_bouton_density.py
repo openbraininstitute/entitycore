@@ -46,7 +46,7 @@ def json_data(brain_region_id, subject_id, license_id):
             "description": "my-description",
             "brain_region_id": brain_region_id,
             "subject_id": subject_id,
-            "legacy_id": "Test Legacy ID",
+            "legacy_id": ["Test Legacy ID"],
             "license_id": license_id,
             "measurements": [
                 {

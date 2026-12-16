@@ -379,16 +379,15 @@ def test_hidden_item(db, clients, public_em_cell_mesh, user_id):
 
     plan = _plan(clients.maintainer_1, public_em_cell_mesh.id)
 
-    assert [(i["id"], i["role"], i["hidden"]) for i in plan["items"]] == [
-        (str(public_em_cell_mesh.id), "selected", False),
-        (None, "config", True),
-    ]
+    assert _roles(plan) == {str(public_em_cell_mesh.id): "selected"}
+    assert plan["hidden_items"] == 1
     assert plan["blockers"] == [{"kind": "not_allowed", "item_id": None, "referrer": None}]
-    assert str(config_id) not in str(plan)
     error = _delete(
         clients.maintainer_1, public_em_cell_mesh.id, plan["fingerprint"], expected_status_code=409
     )
-    assert str(config_id) not in str(error)
+    for answer in [plan, error]:
+        assert str(config_id) not in str(answer)
+        assert "task_config" not in str(answer)
 
 
 def test_cascading_link_blocks(db, client, ion_channel_model_id, emodel_id):

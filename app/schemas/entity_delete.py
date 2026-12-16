@@ -48,9 +48,12 @@ class DeleteReferrer(Schema):
     hidden: bool
 
 
-class DeletePlanItem(DeleteReferrer):
-    """An item of the set; `id` and `name` are None when the user can't read it."""
+class DeletePlanItem(Schema):
+    """An item of the set that the user can read."""
 
+    id: uuid.UUID
+    type: EntityType | ActivityType
+    name: str | None
     role: DeleteItemRole
     authorized_public: bool
 
@@ -62,9 +65,12 @@ class DeleteBlocker(Schema):
 
 
 class DeletePlanRead(Schema):
+    """`hidden_items` counts the items of the set the user can't read, left out of `items`."""
+
     entity_id: uuid.UUID
     fingerprint: str
     items: list[DeletePlanItem]
+    hidden_items: int
     blockers: list[DeleteBlocker]
 
 

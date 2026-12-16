@@ -302,21 +302,20 @@ def _readable_ids(db: Session, user_context: UserContext, ids: Iterable[uuid.UUI
     )
 
 
-def _described(row: Entity | Activity, readable: Ids) -> dict:
-    hidden = row.id not in readable
-    return {
-        "id": None if hidden else row.id,
-        "type": row.type,
-        "name": None if hidden else getattr(row, "name", None),
-        "hidden": hidden,
-    }
-
-
 def _referrers(db: Session, user_context: UserContext, ids: Ids) -> dict[uuid.UUID, DeleteReferrer]:
     """Describe entities and activities outside the set, hiding the ones the user can't read."""
     readable = _readable_ids(db, user_context, ids)
     rows = [*_load_entities(db, ids).values(), *_load_activities(db, ids).values()]
-    return {row.id: DeleteReferrer(**_described(row, readable)) for row in rows}
+    referrers = {}
+    for row in rows:
+        hidden = row.id not in readable
+        referrers[row.id] = DeleteReferrer(
+            id=None if hidden else row.id,
+            type=row.type,
+            name=None if hidden else getattr(row, "name", None),
+            hidden=hidden,
+        )
+    return referrers
 
 
 def _tables_of(rows: Iterable[Entity | Activity]) -> dict[str, Ids]:
@@ -485,13 +484,17 @@ def _plan(db: Session, user_context: UserContext, entity_id: uuid.UUID) -> _Plan
 def _plan_read(db: Session, user_context: UserContext, plan: _Plan) -> DeletePlanRead:
     """Return the plan as answered to the user, hiding the items they can't read."""
     readable = _readable_ids(db, user_context, [*plan.entities, *plan.activities])
+    rows = [*plan.entities.values(), *plan.activities.values()]
     items = [
         DeletePlanItem(
-            **_described(row, readable),
+            id=row.id,
+            type=row.type,
+            name=getattr(row, "name", None),
             role=plan.roles[row.id],
             authorized_public=row.authorized_public,
         )
-        for row in [*plan.entities.values(), *plan.activities.values()]
+        for row in rows
+        if row.id in readable
     ]
     order = list(DeleteItemRole)
     items.sort(key=lambda item: (order.index(item.role), item.type, str(item.id)))
@@ -508,6 +511,7 @@ def _plan_read(db: Session, user_context: UserContext, plan: _Plan) -> DeletePla
         entity_id=plan.selected.id,
         fingerprint=plan.fingerprint,
         items=items,
+        hidden_items=len(rows) - len(items),
         blockers=blockers,
     )
 

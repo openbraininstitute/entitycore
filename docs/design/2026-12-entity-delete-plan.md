@@ -4,7 +4,7 @@
 - Date: 2026-12-14
 - Author: @pgetta
 - Issues:
-- Pull requests:
+- Pull requests: [#798](https://github.com/openbraininstitute/entitycore/pull/798)
 
 ## Context
 

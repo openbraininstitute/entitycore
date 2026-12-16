@@ -334,23 +334,26 @@ def test_used_by_entity(client, morphology_id, memodel_id, emodel_id):
 
 def test_hidden_referrer(db, clients, memodel_id, public_morphology_id, public_emodel_id, user_id):
     memodel = db.get(MEModel, memodel_id)
-    hidden_id = add_db(
-        db,
-        MEModel(
-            name="hidden",
-            description="",
-            brain_region_id=memodel.brain_region_id,
-            species_id=memodel.species_id,
-            strain_id=memodel.strain_id,
-            morphology_id=public_morphology_id,
-            emodel_id=public_emodel_id,
-            authorized_public=False,
-            authorized_project_id=UNRELATED_PROJECT_ID,
-            created_by_id=user_id,
-            updated_by_id=user_id,
-            validation_status="created",
-        ),
-    ).id
+    hidden_ids = [
+        add_db(
+            db,
+            MEModel(
+                name=name,
+                description="",
+                brain_region_id=memodel.brain_region_id,
+                species_id=memodel.species_id,
+                strain_id=memodel.strain_id,
+                morphology_id=public_morphology_id,
+                emodel_id=public_emodel_id,
+                authorized_public=False,
+                authorized_project_id=UNRELATED_PROJECT_ID,
+                created_by_id=user_id,
+                updated_by_id=user_id,
+                validation_status="created",
+            ),
+        ).id
+        for name in ["hidden", "hidden too"]
+    ]
 
     plan = _plan(clients.maintainer_1, public_morphology_id)
 
@@ -362,37 +365,59 @@ def test_hidden_referrer(db, clients, memodel_id, public_morphology_id, public_e
         clients.maintainer_1, public_morphology_id, plan["fingerprint"], expected_status_code=409
     )
     for answer in [plan, error]:
-        assert str(hidden_id) not in str(answer)
+        for hidden_id in hidden_ids:
+            assert str(hidden_id) not in str(answer)
         assert "memodel" not in str(answer)
 
 
 def test_hidden_item(db, clients, public_em_cell_mesh, user_id):
-    config_id = add_db(
-        db,
-        TaskConfig(
-            name="other project config",
-            description="",
-            task_config_type="em_cell_mesh_conversion__config",
-            meta={},
-            authorized_public=False,
-            authorized_project_id=UNRELATED_PROJECT_ID,
-            created_by_id=user_id,
-            updated_by_id=user_id,
-        ),
-    ).id
-    add_db(db, EntityToTaskConfig(entity_id=public_em_cell_mesh.id, task_config_id=config_id))
+    config_ids = []
+    for name in ["other project config", "another one"]:
+        config_id = add_db(
+            db,
+            TaskConfig(
+                name=name,
+                description="",
+                task_config_type="em_cell_mesh_conversion__config",
+                meta={},
+                authorized_public=False,
+                authorized_project_id=UNRELATED_PROJECT_ID,
+                created_by_id=user_id,
+                updated_by_id=user_id,
+            ),
+        ).id
+        add_db(db, EntityToTaskConfig(entity_id=public_em_cell_mesh.id, task_config_id=config_id))
+        config_ids.append(config_id)
 
     plan = _plan(clients.maintainer_1, public_em_cell_mesh.id)
 
     assert _roles(plan) == {str(public_em_cell_mesh.id): "selected"}
-    assert plan["hidden_items"] == 1
+    assert plan["hidden_items"] == 2
     assert plan["blockers"] == [{"kind": "not_allowed", "item_id": None, "referrer": None}]
     error = _delete(
         clients.maintainer_1, public_em_cell_mesh.id, plan["fingerprint"], expected_status_code=409
     )
     for answer in [plan, error]:
-        assert str(config_id) not in str(answer)
+        for config_id in config_ids:
+            assert str(config_id) not in str(answer)
         assert "task_config" not in str(answer)
+
+
+def test_run_with_other_outputs_blocks(client, em_cell_mesh, morphology_id):
+    run_id = _task_activity(
+        client, "skeletonization__execution", used=[em_cell_mesh.id], generated=[morphology_id]
+    )
+
+    plan = _plan(client, em_cell_mesh.id)
+
+    assert _roles(plan) == {str(em_cell_mesh.id): "selected"}
+    assert plan["blockers"] == [
+        {
+            "kind": "workflow_input",
+            "item_id": str(em_cell_mesh.id),
+            "referrer": {"id": run_id, "type": "task_activity", "name": None, "hidden": False},
+        }
+    ]
 
 
 def test_cascading_link_blocks(db, client, ion_channel_model_id, emodel_id):
@@ -463,6 +488,22 @@ def test_missing_rule_rolls_everything_back(db, client, s3, monkeypatch, memodel
     assert _exists(db, Entity, validation_id)
     assert _exists(db, Entity, memodel_id)
     assert s3_key_exists(s3, key=asset_path)
+
+
+def test_cycle_rolls_everything_back(db, client, monkeypatch, memodel_id):
+    validation_id = _validation_result(client, memodel_id)
+    monkeypatch.setattr(
+        entity_delete,
+        "_pointed_by",
+        lambda _db, entities: {item_id: set(entities) - {item_id} for item_id in entities},
+    )
+
+    plan = _plan(client, memodel_id)
+    error = _delete(client, memodel_id, plan["fingerprint"], expected_status_code=409)
+
+    assert error["error_code"] == "ENTITY_DELETE_BLOCKED"
+    for item_id in [memodel_id, validation_id]:
+        assert _exists(db, Entity, item_id)
 
 
 def test_not_found(db, client, memodel_id):

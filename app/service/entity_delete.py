@@ -552,10 +552,12 @@ def _pointed_by(db: Session, entities: dict[uuid.UUID, Entity]) -> dict[uuid.UUI
             pairs.append((edge.referrer, edge.column))
     for referrer, target in pairs:
         for referrer_id, target_id in _pairs(
-            db, sa.select(referrer, target).where(referrer.in_(entities), target.in_(entities))
+            db,
+            sa.select(referrer, target).where(
+                referrer.in_(entities), target.in_(entities), referrer != target
+            ),
         ):
-            if referrer_id != target_id:
-                pointed_by[target_id].add(referrer_id)
+            pointed_by[target_id].add(referrer_id)
     return pointed_by
 
 

@@ -4,7 +4,7 @@ from typing import Annotated
 import sqlalchemy as sa
 from sqlalchemy.orm import joinedload, raiseload, selectinload
 
-from app.db.model import Contribution, MEModel, SingleNeuronSimulation
+from app.db.model import Contribution, MEModel, SingleNeuronSimulation, ValidationResult
 from app.dependencies.admin_create import AdminCreateDep
 from app.dependencies.auth import (
     AdminContextDep,
@@ -48,6 +48,9 @@ def _load(query: sa.Select):
     return query.options(
         joinedload(SingleNeuronSimulation.me_model).joinedload(MEModel.mtypes),
         joinedload(SingleNeuronSimulation.me_model).joinedload(MEModel.etypes),
+        joinedload(SingleNeuronSimulation.me_model)
+        .selectinload(MEModel.validation_results)
+        .load_only(ValidationResult.passed),
         joinedload(SingleNeuronSimulation.brain_region),
         joinedload(SingleNeuronSimulation.created_by),
         joinedload(SingleNeuronSimulation.updated_by),

@@ -15,6 +15,7 @@ from app.db.model import (
     MEModel,
     MEModelCalibrationResult,
     Subject,
+    ValidationResult,
 )
 from app.dependencies.admin_create import AdminCreateDep
 from app.dependencies.auth import (
@@ -73,6 +74,7 @@ def _load(select: Select):
             joinedload(EModel.created_by),
             joinedload(EModel.updated_by),
             selectinload(EModel.assets),
+            selectinload(EModel.validation_results).load_only(ValidationResult.passed),
         ),
         joinedload(MEModel.morphology).options(
             joinedload(CellMorphology.brain_region),
@@ -98,6 +100,7 @@ def _load(select: Select):
             joinedload(MEModelCalibrationResult.created_by),
             joinedload(MEModelCalibrationResult.updated_by),
         ),
+        selectinload(MEModel.validation_results).load_only(ValidationResult.passed),
         raiseload("*"),
     )
 

@@ -15,7 +15,7 @@ from app.db.model import (
     MTypeClass,
     MTypeClassification,
 )
-from app.db.types import DerivationType
+from app.db.types import DerivationType, ValidationOutcome
 from app.filters.memodel import MEModelFilter
 from app.schemas.me_model import MEModelRead
 
@@ -24,12 +24,14 @@ from .utils import (
     PROJECT_ID,
     add_db,
     assert_request,
+    assign_validation_outcomes,
     check_admin_create_one,
     check_brain_region_filter,
     check_deletion_cascades,
     check_entity_delete_one,
     check_entity_read_many,
     check_entity_update_one,
+    check_validation_outcome,
     create_cell_morphology_id,
 )
 
@@ -981,3 +983,66 @@ def test_admin_create_one_expand(
     for data in (user_data, admin_data):
         derivations = data["emodel"]["generated_from_derivations"]
         assert [d["used"]["id"] for d in derivations] == [morphology_id]
+
+
+@pytest.fixture
+def memodel_ids_by_outcome(client, create_memodel_ids: CreateIds):
+    return assign_validation_outcomes(client, create_memodel_ids(3))
+
+
+def test_validation_outcome(client, json_data, memodel_ids_by_outcome):
+    check_validation_outcome(client, ROUTE, memodel_ids_by_outcome)
+
+    data = assert_request(client.post, url=ROUTE, json=json_data).json()
+    assert data["validation_outcome"] == ValidationOutcome.not_validated
+    assert data["emodel"]["validation_outcome"] == ValidationOutcome.not_validated
+
+    memodel_id = memodel_ids_by_outcome[ValidationOutcome.failed]
+    data = assert_request(
+        client.patch, url=f"{ROUTE}/{memodel_id}", json={"name": "updated"}
+    ).json()
+    assert data["validation_outcome"] == ValidationOutcome.failed
+
+
+@pytest.mark.parametrize(
+    ("route", "extra_json"),
+    [
+        ("/single-neuron-synaptome", {"seed": 1}),
+        (
+            "/single-neuron-simulation",
+            {"seed": 1, "injection_location": ["soma[0]"], "recording_location": ["soma[0]_0.5"]},
+        ),
+    ],
+)
+def test_validation_outcome_nested(
+    client, brain_region_id, memodel_ids_by_outcome, route, extra_json
+):
+    ids_by_outcome = {
+        outcome: assert_request(
+            client.post,
+            url=route,
+            json={
+                "name": f"name-{outcome}",
+                "description": "test",
+                "me_model_id": str(memodel_id),
+                "brain_region_id": str(brain_region_id),
+                "authorized_public": False,
+            }
+            | extra_json,
+        ).json()["id"]
+        for outcome, memodel_id in memodel_ids_by_outcome.items()
+    }
+    for outcome, entity_id in ids_by_outcome.items():
+        data = assert_request(client.get, url=f"{route}/{entity_id}").json()
+        assert data["me_model"]["validation_outcome"] == outcome
+
+    data = assert_request(client.get, url=route).json()["data"]
+    assert {d["id"]: d["me_model"]["validation_outcome"] for d in data} == {
+        entity_id: outcome for outcome, entity_id in ids_by_outcome.items()
+    }
+
+    if route == "/single-neuron-synaptome":
+        data = assert_request(
+            client.get, url=route, params={"me_model__validation_outcome": "failed"}
+        ).json()["data"]
+        assert [d["id"] for d in data] == [ids_by_outcome[ValidationOutcome.failed]]

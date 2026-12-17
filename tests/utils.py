@@ -44,7 +44,13 @@ from app.db.model import (
     Strain,
     Subject,
 )
-from app.db.types import EntityLifecycleStatus, EntityType, ExecutorType, StorageType
+from app.db.types import (
+    EntityLifecycleStatus,
+    EntityType,
+    ExecutorType,
+    StorageType,
+    ValidationOutcome,
+)
 from app.db.utils import RESOURCE_TYPE_TO_CLASS
 from app.errors import ApiErrorCode, AuthErrorReason
 from app.routers.asset import EntityRoute
@@ -2280,3 +2286,58 @@ def _check_created_by_admin_not_member(db, admin_route: str, data: dict):
     assert str(row.created_by_id) == ADMIN_NOT_MEMBER_SUB_ID
     assert str(row.updated_by_id) == ADMIN_NOT_MEMBER_SUB_ID
     return row
+
+
+def add_validation_results(client, entity_id, passed_values: list[bool]) -> None:
+    """Add one validation result to the entity for each value in passed_values."""
+    for i, passed in enumerate(passed_values):
+        assert_request(
+            client.post,
+            url="/validation-result",
+            json={
+                "name": f"validation-{i}",
+                "description": "test",
+                "passed": passed,
+                "validated_entity_id": str(entity_id),
+                "authorized_public": False,
+            },
+        )
+
+
+def assign_validation_outcomes(client, entity_ids: list[str]) -> dict[ValidationOutcome, str]:
+    """Add validation results to 3 entities, so that each one has a different outcome."""
+    not_validated_id, passed_id, failed_id = entity_ids
+    add_validation_results(client, passed_id, [True, True])
+    add_validation_results(client, failed_id, [True, False])
+    return {
+        ValidationOutcome.not_validated: not_validated_id,
+        ValidationOutcome.passed: passed_id,
+        ValidationOutcome.failed: failed_id,
+    }
+
+
+def check_validation_outcome(client, route: str, ids_by_outcome: dict[ValidationOutcome, str]):
+    """Check the validation outcome returned and filtered by the endpoints of the given route."""
+    all_ids = list(ids_by_outcome.values())
+
+    for outcome, entity_id in ids_by_outcome.items():
+        data = assert_request(client.get, url=f"{route}/{entity_id}").json()
+        assert data["validation_outcome"] == outcome
+
+    data = assert_request(client.get, url=route, params={"id__in": all_ids}).json()["data"]
+    assert {d["id"]: d["validation_outcome"] for d in data} == {
+        entity_id: outcome for outcome, entity_id in ids_by_outcome.items()
+    }
+
+    for outcome, entity_id in ids_by_outcome.items():
+        response = assert_request(
+            client.get, url=route, params={"id__in": all_ids, "validation_outcome": outcome}
+        ).json()
+        assert [d["id"] for d in response["data"]] == [entity_id]
+        assert response["pagination"]["total_items"] == 1
+
+    outcomes = [ValidationOutcome.passed, ValidationOutcome.failed]
+    data = assert_request(
+        client.get, url=route, params={"id__in": all_ids, "validation_outcome__in": outcomes}
+    ).json()["data"]
+    assert {d["id"] for d in data} == {ids_by_outcome[outcome] for outcome in outcomes}

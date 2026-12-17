@@ -19,6 +19,7 @@ from .utils import (
     add_all_db,
     add_db,
     assert_request,
+    assign_validation_outcomes,
     check_admin_create_one,
     check_authorization,
     check_brain_region_filter,
@@ -26,6 +27,7 @@ from .utils import (
     check_entity_read_many,
     check_entity_update_one,
     check_missing,
+    check_validation_outcome,
     create_brain_region,
     create_ion_channel_recording_db,
     create_ion_channel_recording_id,
@@ -58,6 +60,7 @@ def _assert_read_response(actual, expected):
         "update_date": ANY,
         "updated_by": ANY,
         "lifecycle_status": "active",
+        "validation_outcome": "not_validated",
     } | {
         k: v
         for k, v in expected.items()
@@ -727,3 +730,15 @@ def test_sorting_and_filtering(client, models):
 
     data = req({"lifecycle_status": "active"})
     assert len(data) == len(models[-1])
+
+
+def test_validation_outcome(client, ion_channel_recording_json_data):
+    recording_ids = [
+        str(
+            create_ion_channel_recording_id(
+                client, ion_channel_recording_json_data | {"name": f"recording-{i}"}
+            )
+        )
+        for i in range(3)
+    ]
+    check_validation_outcome(client, ROUTE, assign_validation_outcomes(client, recording_ids))

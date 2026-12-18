@@ -11,6 +11,9 @@ from app.filters.workflow_run import WorkflowRunFilter
 
 from tests.utils import USER_SUB_ID_1
 
+ME_MODEL_ID = uuid.uuid4()
+HIERARCHY_ID = uuid.uuid4()
+
 
 def _fields(filter_model):
     return dict(filter_model.filtering_fields)
@@ -21,7 +24,7 @@ def test_without_facet_filters_nested():
         {
             "name": "synaptome",
             "me_model": {
-                "id__in": [USER_SUB_ID_1],
+                "id__in": [ME_MODEL_ID],
                 "name__ilike": "me-model",
                 "validation_status": "done",
                 "etype": {"pref_label": "etype-0"},
@@ -44,11 +47,25 @@ def test_without_facet_filters_nested():
     # a child facet keeps the fields of its parent
     result = filter_model.without_facet_filters("me_model.etype", label_field="pref_label")
     assert _fields(result)["me_model"] == {
-        "id__in": [uuid.UUID(USER_SUB_ID_1)],
+        "id__in": [ME_MODEL_ID],
         "name__ilike": "me-model",
         "validation_status": "done",
         "etype": {},
     }
+
+
+def test_without_facet_filters_brain_region():
+    filter_model = CellMorphologyFilter.model_validate(
+        {
+            "brain_region": {
+                "acronym__in": ["SSp-ll6"],
+                "annotation_value": 997,
+                "hierarchy_id": HIERARCHY_ID,
+            }
+        }
+    )
+    result = filter_model.without_facet_filters("brain_region", label_field="name")
+    assert _fields(result) == {"brain_region": {"hierarchy_id": HIERARCHY_ID}}
 
 
 def test_without_facet_filters_dotted_key():

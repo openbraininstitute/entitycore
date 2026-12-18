@@ -231,12 +231,21 @@ def test_filtering(client, models, brain_region_id, species_id, strain_id):
         ],
     }
 
-    data = assert_request(
+    response = assert_request(
         client.get,
         url=ROUTE,
-        params={"release_version__in": [1, 2]},
-    ).json()["data"]
-    assert sorted(d["release_version"] for d in data) == [1, 2]
+        params={"release_version__in": [1, 2], "with_facets": True},
+    ).json()
+    assert sorted(d["release_version"] for d in response["data"]) == [1, 2]
+    # the release_version facet ignores its own filter, the other facets apply it
+    facets = response["facets"]
+    assert [(f["label"], f["count"]) for f in facets["release_version"]] == [
+        ("0", 1),
+        ("1", 1),
+        ("2", 1),
+        ("3", 1),
+    ]
+    assert [f["count"] for f in facets["species"]] == [2]
 
     data = assert_request(
         client.get,

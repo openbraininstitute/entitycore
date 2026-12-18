@@ -18,10 +18,10 @@ In scope: the counts of the facets of every list endpoint. Deferred: a parameter
 
 Each facet ignores the filters selecting its own values, and applies all the other filters.
 
-- Facet on a related entity (e.g. `subject.species`, `mtype`, `me_model`, `created_by`): the filters on `id`, `name`, `pref_label` and on the facet label column of that entity are ignored, with all their operators. The label column covers the facets labelled by another field: `label` for ion channels, `generation_type` for cell morphology protocols. `sub_id`, the deprecated alias of `created_by__id` and `updated_by__id`, is ignored too.
+- Facet on a related entity (e.g. `subject.species`, `mtype`, `me_model`, `created_by`): the filters on `id`, `name`, `pref_label` and on the facet label column of that entity are ignored, with all their operators. For brain regions, `acronym` and `annotation_value` are ignored too, because each of them also picks a region. The label column covers the facets labelled by another field: `label` for ion channels, `generation_type` for cell morphology protocols. `sub_id`, the deprecated alias of `created_by__id` and `updated_by__id`, is ignored too.
 - Facet on a column of the entity (`workflow_type`, `release_version`): the filters on that column are ignored.
 
-The other filters on the same related entity still apply to its facet, e.g. `circuit__scale`, `brain_region__acronym`, `ion_channel__gene` or `morphology__has_segmented_spines`. They are separate columns in the web app, and filter an attribute of the entity rather than picking it. The filters of nested entities are separate facets: `me_model__etype__pref_label` applies to the `me_model` facet, and `me_model__name` to the `me_model.etype` facet.
+The other filters on the same related entity still apply to its facet, e.g. `circuit__scale`, `brain_region__hierarchy_id`, `ion_channel__gene` or `morphology__has_segmented_spines`. They filter an attribute of the entity rather than picking it, and some of them are separate columns in the web app. The filters of nested entities are separate facets: `me_model__etype__pref_label` applies to the `me_model` facet, and `me_model__name` to the `me_model.etype` facet.
 
 `search`, `within_brain_region_*`, the project scope and the filters without facet apply to every facet. `within_brain_region_*` is the brain region selected in the sidebar of the web app, and it is also applied to the rows: a brain region outside of it would select no rows.
 
@@ -38,6 +38,7 @@ The rows, `total_items` and the pagination don't change.
 ## Consequences
 
 - The counts of a facet with an active filter change: they no longer sum to `total_items`. Requests without filters on the facet's own values return the same facets.
+- Only the filters of the facet's entity are ignored. On simulations and simulation campaigns, `entity_id` and `entity_id__in` also pick circuits, but they are filters of the simulation, so they still apply to the `circuit` facet. The web app doesn't use them as a facet filter.
 - A facet with an active filter on its own values is computed on more rows, so it can be slower on the largest tables. Its query is the same as the one of that facet in the request without that filter, which is already used today. On staging (124k cell morphologies, December 2026), the affected facet went from about 120–700 ms to 300–900 ms.
 
 ## Follow-ups

@@ -116,10 +116,10 @@ EX: "facets" for reconstructed-neuron-morphology:
 
 Facets are returned with `with_facets=true`. Each facet counts the results of all the filters except the ones selecting its own values, so that it lists the values that can be added to the selection:
 
-- for a facet on a related entity (e.g. `subject.species`, `mtype`, `created_by`), the filters on `id`, `name`, `pref_label` and on the facet label (e.g. `ion_channel__label`) of that entity, with all their operators (`__in`, `__ilike`, ...);
+- for a facet on a related entity (e.g. `species` for `subject__species__*`, `mtype`, `created_by`), the filters on `id`, `name`, `pref_label`, `sub_id`, `acronym`, `annotation_value` and on the facet label (e.g. `ion_channel__label`) of that entity, with all their operators (`__in`, `__ilike`, ...);
 - for a facet on a column (`workflow_type`, `release_version`), the filters on that column.
 
-The other filters on the same entity (e.g. `circuit__scale`, `brain_region__acronym`), `search` and `within_brain_region_*` apply to every facet.
+The other filters on the same entity (e.g. `circuit__scale`, `ion_channel__gene`), `search` and `within_brain_region_*` apply to every facet.
 
 Ex: with `GET /cell-morphology?subject__species__name=Mus%20musculus&mtype__pref_label=L5_TPC&with_facets=true`, the `species` facet counts the `L5_TPC` morphologies of every species, the `mtype` facet counts the `Mus musculus` morphologies of every mtype, and the other facets count the morphologies matching both filters.
 

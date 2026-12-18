@@ -281,6 +281,38 @@ def test_facets(client, faceted_ids):
     ]
 
 
+def test_ion_channel_facet(db, client, ion_channel, ion_channel_recording_json_data, user_id):
+    other_channel = add_db(
+        db,
+        IonChannel(
+            name="Kv11.1",
+            description="ion-channel-description",
+            label="K<sub>v</sub>11.1",
+            gene="Kcnh2",
+            synonyms=[],
+            created_by_id=user_id,
+            updated_by_id=user_id,
+        ),
+    )
+    for i, channel in enumerate([ion_channel, other_channel]):
+        create_ion_channel_recording_id(
+            client,
+            json_data=ion_channel_recording_json_data
+            | {"name": f"trace-{i}", "ion_channel_id": str(channel.id)},
+        )
+
+    def facet(params):
+        data = assert_request(client.get, url=ROUTE, params=params | {"with_facets": True}).json()
+        return len(data["data"]), [(f["label"], f["count"]) for f in data["facets"]["ion_channel"]]
+
+    both_channels = [("K<sub>Ca</sub>1.1", 1), ("K<sub>v</sub>11.1", 1)]
+    # the facet ignores the filters on its label column and on the name
+    assert facet({"ion_channel__label": "K<sub>v</sub>11.1"}) == (1, both_channels)
+    assert facet({"ion_channel__name__in": ["Kv11.1"]}) == (1, both_channels)
+    # the other fields of the ion channel still apply
+    assert facet({"ion_channel__gene": "Kcnh2"}) == (1, [("K<sub>v</sub>11.1", 1)])
+
+
 def test_brain_region_filter(
     db, client, brain_region_hierarchy_id, ion_channel_recording_json_data
 ):

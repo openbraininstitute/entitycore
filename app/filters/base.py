@@ -20,7 +20,16 @@ NESTED_SEPARATOR = "__"
 ILIKE_SEARCH_FIELDS = ["name", "description"]
 ILIKE_SEARCH_FIELD_NAME = "ilike_search"
 # fields selecting the values of a facet, ignored when computing that facet
-FACET_SELECTION_FIELDS = frozenset({"id", "name", "pref_label", "sub_id"})
+FACET_SELECTION_FIELDS = frozenset(
+    {
+        "id",
+        "name",
+        "pref_label",
+        "sub_id",
+        "acronym",
+        "annotation_value",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -291,9 +300,9 @@ class CustomFilter[T: DeclarativeBase](Filter):
         Each facet ignores the filters on its own values, so that it lists the values that can be
         added to the selection, while the other filters still apply.
 
-        For a nested facet, the `id`, `name`, `pref_label`, `sub_id` and `label_field` fields of
-        its node are removed, with all their operators; its other fields and nested filters are
-        kept. For a facet on a column of the root filter, the fields of that column are removed.
+        For a nested facet, the fields of its node in `FACET_SELECTION_FIELDS` and `label_field`
+        are removed, with all their operators; its other fields and nested filters are kept.
+        For a facet on a column of the root filter, the fields of that column are removed.
 
         Args:
             facet_key: dotted path of the facet, e.g. "subject.species" or "workflow_type".

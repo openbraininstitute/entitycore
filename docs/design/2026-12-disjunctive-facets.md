@@ -38,10 +38,12 @@ The rows, `total_items` and the pagination don't change.
 ## Consequences
 
 - The counts of a facet with an active filter change: they no longer sum to `total_items`. Requests without filters on the facet's own values return the same facets.
+- A client that sets a filter on a facet's own values to restrict the scope, rather than as the user's pick, gets that facet without the restriction. The Workflows page of the web app sends its Category filter as `workflow_type__in`, so it has to restrict the Type options itself.
+- In a request, `NestedPlatformUserFilter.filter` moves `sub_id` to `id` while the rows are queried, before the facet copies are made. `sub_id` is still in the ignored fields, so that the copy doesn't depend on that order.
 - Only the filters of the facet's entity are ignored. On simulations and simulation campaigns, `entity_id` and `entity_id__in` also pick circuits, but they are filters of the simulation, so they still apply to the `circuit` facet. The web app doesn't use them as a facet filter.
-- A facet with an active filter on its own values is computed on more rows, so it can be slower on the largest tables. Its query is the same as the one of that facet in the request without that filter, which is already used today. On staging (124k cell morphologies, December 2026), the affected facet went from about 120–700 ms to 300–900 ms.
+- A facet with an active filter on its own values is computed on more rows, so it can be slower on the largest tables. Its query is the same as the one of that facet in the request without that filter, which is already used today. On staging (124k cell morphologies, December 2026), the affected facet went from about 120–700 ms to 170–900 ms. The facet queries run one after the other, so the extra time adds up when several facets are filtered on their own values.
 
 ## Follow-ups
 
-- core-web-app: update `FILTERS.md`, which describes the previous behaviour, and remove any request of the facets without the column's own filter.
+- core-web-app: update `FILTERS.md`, which describes the previous behaviour, restrict the Workflows Type options to the picked Category, and remove the second request of the facets without the Type filter.
 - A parameter to request only some facets.

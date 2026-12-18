@@ -526,8 +526,28 @@ def test_facets(client, user_id):
 
     params = {"with_facets": True, "workflow_type": "memodel_build__campaign"}
     facets = assert_request(client.get, url=ROUTE, params=params).json()["facets"]
-    assert len(facets["workflow_type"]) == 6
+    assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
+        ("circuit_extraction__campaign", 1),
+        ("memodel_build__campaign", 1),
+        ("simulation_campaign__circuit__microcircuit", 1),
+        ("simulation_campaign__circuit__whole_brain", 1),
+        ("simulation_campaign__ion_channel_model", 1),
+        ("simulation_campaign__memodel", 1),
+    ]
     assert [(f["label"], f["count"]) for f in facets["created_by"]] == [("jd courcol", 1)]
+
+    # the deprecated created_by__sub_id is ignored by the created_by facet too
+    params = {"with_facets": True, "created_by__sub_id": USER_SUB_ID_2}
+    response = assert_request(client.get, url=ROUTE, params=params).json()
+    assert response["pagination"]["total_items"] == 1
+    facets = response["facets"]
+    assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
+        ("circuit_extraction__campaign", 1)
+    ]
+    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [
+        ("jd courcol", 5),
+        ("other user", 1),
+    ]
 
 
 def test_entity_routes_not_shadowed(client, workflows):

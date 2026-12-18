@@ -460,9 +460,16 @@ def router_read_many[T: Schema, I: Identifiable](  # ruff:ignore[too-many-argume
     description_vector = getattr(db_model_class, "description_vector", None)
 
     def _apply_filters(q: sa.Select, *, facet_key: str | None = None) -> sa.Select:
+        model = filter_model
+        if facet_key and name_to_facet_query_params:
+            # disjunctive facets: ignore the filters selecting the values of the facet itself
+            label = name_to_facet_query_params[facet_key]["label"]
+            model = filter_model.without_facet_filters(
+                facet_key, label_field=getattr(label, "key", None)
+            )
         if join_specs:
-            q = filter_from_db(q, filter_model, join_specs, facet_key=facet_key)
-        q = filter_model.filter(q, aliases=aliases)
+            q = filter_from_db(q, model, join_specs, facet_key=facet_key)
+        q = model.filter(q, aliases=aliases)
         if with_search and description_vector:
             q = with_search(q, description_vector)
         if with_in_brain_region:

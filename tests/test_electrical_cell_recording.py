@@ -304,11 +304,15 @@ def test_facets(client, faceted_ids):
         params={"brain_region__name": "region-0", "with_facets": True},
     ).json()
 
-    assert "facets" in data
+    assert len(data["data"]) == 1
+    # the brain_region facet ignores its own filter, the other facets apply it
     facets = data["facets"]
-
     assert facets["brain_region"] == [
-        {"id": ANY, "label": "region-0", "count": 1, "type": "brain_region"},
+        {"id": str(brain_region_ids[0]), "label": "region-0", "count": 1, "type": "brain_region"},
+        {"id": str(brain_region_ids[1]), "label": "region-1", "count": 1, "type": "brain_region"},
+    ]
+    assert facets["species"] == [
+        {"id": ANY, "label": "Test Species", "count": 1, "type": "subject.species"}
     ]
 
 

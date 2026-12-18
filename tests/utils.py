@@ -911,8 +911,10 @@ def check_brain_region_filter(route, client, db, brain_region_hierarchy_id, crea
         params={"brain_region__name": "region-0", "with_facets": True},
     ).json()
     assert len(data["data"]) == 1
+    # the brain_region facet ignores its own filter
     assert data["facets"]["brain_region"] == [
-        {"id": ANY, "label": "region-0", "count": 1, "type": "brain_region"},
+        {"id": str(brain_region_ids[0]), "label": "region-0", "count": 1, "type": "brain_region"},
+        {"id": str(brain_region_ids[1]), "label": "region-1", "count": 1, "type": "brain_region"},
     ]
 
 

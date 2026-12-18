@@ -213,9 +213,11 @@ def test_morph_mtypes(
 
     response = client.get(ROUTE_MORPH, params={"with_facets": True, "mtype__pref_label": "m1"})
     assert response.status_code == 200
+    # the mtype facet ignores its own filter
     facets = response.json()["facets"]
     assert facets["mtype"] == [
         {"id": str(mtype1.id), "label": "m1", "count": 1, "type": "mtype"},
+        {"id": str(mtype2.id), "label": "m2", "count": 1, "type": "mtype"},
     ]
 
 

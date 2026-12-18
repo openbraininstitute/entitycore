@@ -202,9 +202,11 @@ def test_emodel_etypes(db, client, species_id, strain_id, brain_region_id, morph
 
     response = client.get(ROUTE_EMODEL, params={"with_facets": True, "etype__pref_label": "e1"})
     assert response.status_code == 200
+    # the etype facet ignores its own filter
     facets = response.json()["facets"]
     assert facets["etype"] == [
         {"id": str(etype1.id), "label": "e1", "count": 1, "type": "etype"},
+        {"id": str(etype2.id), "label": "e2", "count": 1, "type": "etype"},
     ]
 
 

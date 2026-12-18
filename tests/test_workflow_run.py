@@ -491,14 +491,43 @@ def test_facets(client, user_id):
         (USER_SUB_ID_2, "other user", 1),
     ]
 
-    # the facets follow the other filters
+    # each facet ignores its own filter and follows the other filters
     facets = assert_request(
         client.get, url=ROUTE, params={"with_facets": True, "created_by__pref_label": "other user"}
     ).json()["facets"]
     assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
         ("circuit_extraction__campaign", 1)
     ]
-    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [("other user", 1)]
+    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [
+        ("jd courcol", 5),
+        ("other user", 1),
+    ]
+
+    params = {
+        "with_facets": True,
+        "created_by__pref_label__in": ["jd courcol"],
+        "workflow_type__in": ["memodel_build__campaign", "circuit_extraction__campaign"],
+    }
+    response = assert_request(client.get, url=ROUTE, params=params).json()
+    assert _names(response["data"]) == ["memodel-build"]
+    assert response["pagination"]["total_items"] == 1
+    facets = response["facets"]
+    assert [(f["label"], f["count"]) for f in facets["workflow_type"]] == [
+        ("memodel_build__campaign", 1),
+        ("simulation_campaign__circuit__microcircuit", 1),
+        ("simulation_campaign__circuit__whole_brain", 1),
+        ("simulation_campaign__ion_channel_model", 1),
+        ("simulation_campaign__memodel", 1),
+    ]
+    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [
+        ("jd courcol", 1),
+        ("other user", 1),
+    ]
+
+    params = {"with_facets": True, "workflow_type": "memodel_build__campaign"}
+    facets = assert_request(client.get, url=ROUTE, params=params).json()["facets"]
+    assert len(facets["workflow_type"]) == 6
+    assert [(f["label"], f["count"]) for f in facets["created_by"]] == [("jd courcol", 1)]
 
 
 def test_entity_routes_not_shadowed(client, workflows):

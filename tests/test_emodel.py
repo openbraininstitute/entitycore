@@ -307,13 +307,20 @@ def test_facets(client: TestClient, faceted_emodel_ids: EModelIds, ion_channel_m
     assert facets == {
         "mtype": [],
         "etype": [],
+        # the species facet ignores its own filter, the other facets apply it
         "species": [
             {
                 "id": ids.species_ids[0],
                 "label": "TestSpecies0",
                 "count": 4,
                 "type": "species",
-            }
+            },
+            {
+                "id": ids.species_ids[1],
+                "label": "TestSpecies1",
+                "count": 4,
+                "type": "species",
+            },
         ],
         "contribution": [],
         "brain_region": [
@@ -365,9 +372,25 @@ def test_facets(client: TestClient, faceted_emodel_ids: EModelIds, ion_channel_m
     data = response.json()
 
     assert "facets" in data
+    assert len(data["data"]) == 4
     facets = data["facets"]
     assert facets["brain_region"] == [
-        {"id": str(ids.brain_region_ids[0]), "label": "region0", "count": 4, "type": "brain_region"}
+        {
+            "id": str(ids.brain_region_ids[0]),
+            "label": "region0",
+            "count": 4,
+            "type": "brain_region",
+        },
+        {
+            "id": str(ids.brain_region_ids[1]),
+            "label": "region1",
+            "count": 4,
+            "type": "brain_region",
+        },
+    ]
+    assert [(f["label"], f["count"]) for f in facets["species"]] == [
+        ("TestSpecies0", 2),
+        ("TestSpecies1", 2),
     ]
 
 

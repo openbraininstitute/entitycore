@@ -519,8 +519,20 @@ def test_query_cell_morphology(db, client, brain_region_id, user_id, cell_morpho
         ],
         "contribution": [],
         "mtype": [],
+        # the species facet ignores its own filter, the other facets apply it
         "species": [
-            {"id": str(species1.id), "label": "TestSpecies1", "count": 6, "type": "subject.species"}
+            {
+                "id": str(species1.id),
+                "label": "TestSpecies1",
+                "count": 6,
+                "type": "subject.species",
+            },
+            {
+                "id": str(species2.id),
+                "label": "TestSpecies2",
+                "count": 5,
+                "type": "subject.species",
+            },
         ],
         "strain": [
             {"id": str(strain1.id), "label": "TestStrain1", "count": 6, "type": "subject.strain"}

@@ -298,6 +298,8 @@ def test_filtered_facets(client: TestClient, faceted_memodels: MEModels):
 
     assert "facets" in data
     facets = data["facets"]
+    assert len(data["data"]) == 4
+    # the species and emodel facets ignore their own filters, the other facets apply both
     assert facets == {
         "mtype": [],
         "etype": [],
@@ -307,7 +309,13 @@ def test_filtered_facets(client: TestClient, faceted_memodels: MEModels):
                 "label": "TestSpecies0",
                 "count": 4,
                 "type": "species",
-            }
+            },
+            {
+                "id": ids.species_ids[1],
+                "label": "TestSpecies1",
+                "count": 4,
+                "type": "species",
+            },
         ],
         "strain": [],
         "contribution": [
@@ -358,7 +366,13 @@ def test_filtered_facets(client: TestClient, faceted_memodels: MEModels):
                 "label": "0",
                 "count": 4,
                 "type": "emodel",
-            }
+            },
+            {
+                "id": ids.emodel_ids[1],
+                "label": "1",
+                "count": 4,
+                "type": "emodel",
+            },
         ],
         "created_by": [{"id": ANY, "label": "jd courcol", "count": 4, "type": "created_by"}],
         "updated_by": [{"id": ANY, "label": "jd courcol", "count": 4, "type": "updated_by"}],

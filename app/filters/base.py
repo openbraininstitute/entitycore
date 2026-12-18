@@ -2,7 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from operator import attrgetter
 from types import UnionType
-from typing import Annotated, Any, cast, get_args, get_origin
+from typing import Annotated, Any, Self, cast, get_args, get_origin
 
 from fastapi_filter.contrib.sqlalchemy import Filter
 from fastapi_filter.contrib.sqlalchemy.filter import (
@@ -19,6 +19,8 @@ from app.utils.pattern import convert_to_ilike_pattern
 NESTED_SEPARATOR = "__"
 ILIKE_SEARCH_FIELDS = ["name", "description"]
 ILIKE_SEARCH_FIELD_NAME = "ilike_search"
+# fields selecting the values of a facet, ignored when computing that facet
+FACET_SELECTION_FIELDS = frozenset({"id", "name", "pref_label", "sub_id"})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -282,3 +284,62 @@ class CustomFilter[T: DeclarativeBase](Filter):
             for _, field_name in self._separate_ordering_direction_value()
             if NESTED_SEPARATOR in field_name
         ]
+
+    def without_facet_filters(self, facet_key: str, *, label_field: str | None = None) -> Self:
+        """Return a copy without the filters selecting the values of the given facet.
+
+        Each facet ignores the filters on its own values, so that it lists the values that can be
+        added to the selection, while the other filters still apply.
+
+        For a nested facet, the `id`, `name`, `pref_label`, `sub_id` and `label_field` fields of
+        its node are removed, with all their operators; its other fields and nested filters are
+        kept. For a facet on a column of the root filter, the fields of that column are removed.
+
+        Args:
+            facet_key: dotted path of the facet, e.g. "subject.species" or "workflow_type".
+            label_field: name of the label column of the facet, e.g. "label" for ion channels.
+
+        Example:
+            With `subject__species__name="Mus musculus"` and `subject__name="foo"`, the copy
+            for the facet "subject.species" keeps only `subject__name`.
+        """
+        result = self.model_copy(deep=True)
+        node: CustomFilter | None = result
+        node_cls: type[CustomFilter] = type(self)
+        for part in facet_key.split("."):
+            field_info = node_cls.model_fields.get(part)
+            nested_cls = nested_filter_type(field_info.annotation) if field_info else None
+            if nested_cls is None:
+                if part == facet_key and result.clear_fields({facet_key}, check=True):
+                    return result
+                msg = f"Not allowed as facet_key: {facet_key!r}"
+                raise RuntimeError(msg)
+            node_cls = nested_cls
+            node = getattr(node, part) if node is not None else None
+        if node is not None:
+            node.clear_fields(FACET_SELECTION_FIELDS | ({label_field} if label_field else set()))
+        return result
+
+    def clear_fields(self, names: set[str] | frozenset[str], *, check: bool = False) -> bool:
+        """Set to None the non-nested fields whose name, without operator, is in `names`.
+
+        Args:
+            names: field names without operator, e.g. {"id", "name"}.
+            check: if True, return False without changes when no field matches the names.
+
+        Returns:
+            True if any field of the model matches the names, False otherwise.
+        """
+        matching = [
+            name
+            for name, info in type(self).model_fields.items()
+            if name.split(NESTED_SEPARATOR)[0] in names
+            and name != self.Constants.ordering_field_name
+            and nested_filter_type(info.annotation) is None
+        ]
+        if check and not matching:
+            return False
+        for name in matching:
+            if getattr(self, name) is not None:
+                setattr(self, name, None)
+        return bool(matching)

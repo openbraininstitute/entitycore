@@ -1,3 +1,5 @@
+from unittest.mock import ANY
+
 import pytest
 
 from app.db.model import CellMorphology, Contribution, Organization, Role, Subject
@@ -543,8 +545,10 @@ def test_contribution_facets(
         "brain_region": [
             {"count": 9, "id": str(brain_region_id), "label": "RedRegion", "type": "brain_region"},
         ],
+        # the contribution facet ignores its own filter on pref_label
         "contribution": [
-            {"count": 9, "id": models["user_id"], "label": "person_pref_label", "type": "person"}
+            {"count": 6, "id": ANY, "label": "org_pref_label", "type": "organization"},
+            {"count": 9, "id": models["user_id"], "label": "person_pref_label", "type": "person"},
         ],
         "mtype": [],
         "species": [
@@ -576,6 +580,14 @@ def test_contribution_facets(
 
     expected_contribution_sizes = [models["contribution_sizes"][i] for i in expected_indexes]
     assert [len(item["contributions"]) for item in data["data"]] == expected_contribution_sizes
+
+    # the other fields of the contribution node still apply to the contribution facet
+    facets = assert_request(
+        client.get,
+        url=ROUTE_MORPH,
+        params={"with_facets": True, "contribution__type": "organization"},
+    ).json()["facets"]
+    assert [(f["label"], f["count"]) for f in facets["contribution"]] == [("org_pref_label", 6)]
 
 
 def test_filtering(client, models):

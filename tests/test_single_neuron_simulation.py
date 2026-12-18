@@ -383,6 +383,8 @@ def test_facets(client, faceted_ids):
     ).json()
 
     assert "facets" in data
+    assert len(data["data"]) == 2
+    # the me_model facet ignores its own filter, the other facets apply it
     facets = data["facets"]
 
     assert facets["me_model"] == [
@@ -391,7 +393,13 @@ def test_facets(client, faceted_ids):
             "label": "me-model-0",
             "count": 2,
             "type": "me_model",
-        }
+        },
+        {
+            "id": str(me_model_ids[1]),
+            "label": "me-model-1",
+            "count": 2,
+            "type": "me_model",
+        },
     ]
 
     assert facets["brain_region"] == [

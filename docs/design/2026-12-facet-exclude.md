@@ -44,7 +44,7 @@ The facet copies of the filter are taken before the results are queried, because
 - No change for requests without `facet_exclude`.
 - The web app can show the other values of a picker with one request, and remove the second facets request of the Workflows page.
 - The old entitycore rejects unknown query params with 422, so this version must be deployed before or with the web app sending `facet_exclude`.
-- A facet ignoring its filter is computed on more rows, so it can be slower on the largest tables. Its query is the same as that facet in the request without that filter, already used today. On staging (124k cell morphologies, December 2026), such a facet went from about 120–700 ms to 170–900 ms. The facet queries run one after the other, so the extra time adds up when several facets ignore their filters.
+- A facet ignoring its filter is computed on more rows, so it can be slower on the largest tables. Its query is the same as that facet in the request without that filter, already used today. On staging (124k cell morphologies, December 2026), such a facet became 1.2 to 4 times slower: e.g. the `species` facet went from about 600 to 800 ms with a species filter, and the `mtype` facet from about 160 to 650 ms with a species and an mtype filter. The facet queries run one after the other, so the extra time adds up when several facets ignore their filters.
 - A param can't be both a scope and a pick in the same request; no page needs that.
 
 ## Follow-ups

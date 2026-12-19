@@ -113,7 +113,8 @@ class WithFacets(BaseModel):
         Query(
             default=[],
             description=(
-                "Filter ignored by its own facet, e.g. `mtype__pref_label__in`. Repeatable."
+                "Filter ignored by its own facet, e.g. `mtype__pref_label__in`. Repeatable, "
+                "requires `with_facets=true`."
             ),
         )
     )

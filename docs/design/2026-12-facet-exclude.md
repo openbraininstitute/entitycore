@@ -23,6 +23,7 @@ A new query param of the list endpoints with facets, `facet_exclude`, lists the 
 - Each listed filter is ignored by its own facet, and still applies to the results and to the other facets.
 - A filter belongs to the facet of its nested filter (`subject__species__name__in` to the `subject.species` facet, returned as `species`), or, for a facet on a column, to the facet of that column (`workflow_type__in` to `workflow_type`). The ownership is derived from the facet keys, which are already the paths of the nested filters, so no facet needs its own declaration.
 - A value that isn't a filter of the endpoint, or that doesn't belong to one of its facets, returns 422, with the allowed values in the details.
+- `facet_exclude` without `with_facets=true` returns 422, because it would have no effect.
 - Without `facet_exclude`, the facets don't change.
 - Filters not listed, `search` and `within_brain_region_*` apply to every facet.
 

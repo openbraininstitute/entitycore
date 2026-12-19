@@ -106,18 +106,29 @@ def _get_facets(
     return facets
 
 
-FACET_EXCLUDE_DESCRIPTION = (
-    "Filter query param that its own facet ignores, while the other facets and the results "
-    "still apply it, e.g. `mtype__pref_label__in`: the `mtype` facet then lists the values that "
-    "can be added to the selection. Repeat the param for several filters. The allowed values are "
-    "the filters of the endpoint belonging to a facet."
-)
-
-
 class WithFacets(BaseModel):
     with_facets: bool = False
     # Field(Query(...)) because a list in a model used with Depends() would be read from the body
-    facet_exclude: list[str] = Field(Query(default=[], description=FACET_EXCLUDE_DESCRIPTION))
+    facet_exclude: list[str] = Field(
+        Query(
+            default=[],
+            description=(
+                "Filter ignored by its own facet, e.g. `mtype__pref_label__in`. Repeatable."
+            ),
+        )
+    )
+
+    @model_validator(mode="after")
+    def check_facet_exclude(self):
+        """Check that facet_exclude is used only with with_facets."""
+        if self.facet_exclude and not self.with_facets:
+            raise ApiError(
+                message="`facet_exclude` requires `with_facets=true`",
+                error_code=ApiErrorCode.INVALID_REQUEST,
+                http_status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                details={"facet_exclude": self.facet_exclude},
+            )
+        return self
 
     def __call__(
         self,

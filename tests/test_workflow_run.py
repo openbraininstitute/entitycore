@@ -563,6 +563,17 @@ def test_facets_facet_exclude_invalid(client, facet_exclude):
     assert "created_by__pref_label" in error["details"]["allowed_values"]
 
 
+def test_facets_facet_exclude_without_with_facets(client):
+    error = assert_request(
+        client.get,
+        url=ROUTE,
+        params={"facet_exclude": "workflow_type"},
+        expected_status_code=422,
+    ).json()
+    assert error["message"] == "`facet_exclude` requires `with_facets=true`"
+    assert error["details"] == {"facet_exclude": ["workflow_type"]}
+
+
 def test_entity_routes_not_shadowed(client, workflows):
     entity_id = workflows["memodel-build"]
     data = assert_request(client.get, url=f"/entity/{entity_id}").json()

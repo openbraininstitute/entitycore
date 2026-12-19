@@ -376,7 +376,7 @@ def test_facet_exclude_without_facets(client):
     error = assert_request(
         client.get,
         url=ROUTE,
-        params={"facet_exclude": "created_by__pref_label"},
+        params={"with_facets": True, "facet_exclude": "created_by__pref_label"},
         expected_status_code=422,
     ).json()
     assert error["details"] == {

@@ -33,6 +33,28 @@ class Prefix:
     value: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FieldPath:
+    """Path of a filter field.
+
+    Attributes:
+        node: path of the nested filter containing the field, empty for the root filter.
+        field: name of the field, with its operator, e.g. "name__in".
+    """
+
+    node: tuple[str, ...]
+    field: str
+
+    @property
+    def facet_key(self) -> str:
+        """Key of the facet that the field would belong to.
+
+        The key of the nested filter for a nested field, e.g. "subject.species", and the column
+        for a field of the root filter, e.g. "workflow_type" for "workflow_type__in".
+        """
+        return ".".join(self.node) if self.node else self.field.split(NESTED_SEPARATOR)[0]
+
+
 def _is_filter_type(annotation: Any) -> bool:
     return isinstance(annotation, type) and issubclass(annotation, CustomFilter)
 
@@ -59,28 +81,6 @@ def nested_prefix(field_name: str, field_info: FieldInfo) -> str:
         if isinstance(meta, Prefix):
             return meta.value
     return field_name
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class FieldPath:
-    """Path of a filter field.
-
-    Attributes:
-        node: path of the nested filter containing the field, empty for the root filter.
-        field: name of the field, with its operator, e.g. "name__in".
-    """
-
-    node: tuple[str, ...]
-    field: str
-
-    @property
-    def facet_key(self) -> str:
-        """Key of the facet that the field would belong to.
-
-        The key of the nested filter for a nested field, e.g. "subject.species", and the column
-        for a field of the root filter, e.g. "workflow_type" for "workflow_type__in".
-        """
-        return ".".join(self.node) if self.node else self.field.split(NESTED_SEPARATOR)[0]
 
 
 @functools.cache

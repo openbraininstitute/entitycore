@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.errors import ApiError
+from app.filters.base import FieldPath
 from app.filters.cell_morphology import CellMorphologyFilter
 from app.filters.workflow_run import WorkflowRunFilter
 from app.queries.filter import filter_from_db, resolve_facet_exclude
@@ -25,8 +26,11 @@ def test_resolve_facet_exclude():
         names=["subject__species__name__in", "brain_region__acronym", "subject__species__id"],
     )
     assert result == {
-        "subject.species": [(("subject", "species"), "name__in"), (("subject", "species"), "id")],
-        "brain_region": [(("brain_region",), "acronym")],
+        "subject.species": [
+            FieldPath(node=("subject", "species"), field="name__in"),
+            FieldPath(node=("subject", "species"), field="id"),
+        ],
+        "brain_region": [FieldPath(node=("brain_region",), field="acronym")],
     }
 
     result = resolve_facet_exclude(
@@ -35,8 +39,8 @@ def test_resolve_facet_exclude():
         names=["workflow_type__in", "workflow_type__in", "created_by__sub_id"],
     )
     assert result == {
-        "workflow_type": [((), "workflow_type__in")],
-        "created_by": [(("created_by",), "sub_id")],
+        "workflow_type": [FieldPath(node=(), field="workflow_type__in")],
+        "created_by": [FieldPath(node=("created_by",), field="sub_id")],
     }
 
 

@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Iterable, Set as AbstractSet
+from collections.abc import Iterable
 from http import HTTPStatus
 from itertools import chain
 
@@ -74,12 +74,6 @@ def filter_from_db[I: Identifiable](
     return query
 
 
-def _facet_key_of(path: FieldPath, facet_keys: AbstractSet[str]) -> str | None:
-    node_path, field_name = path
-    key = ".".join(node_path) if node_path else field_name.split(NESTED_SEPARATOR)[0]
-    return key if key in facet_keys else None
-
-
 def resolve_facet_exclude(
     filter_model: type[CustomFilter],
     facet_keys: Iterable[str],
@@ -101,9 +95,7 @@ def resolve_facet_exclude(
     """
     keys = set(facet_keys)
     paths = flat_field_paths(filter_model)
-    allowed = {
-        name: facet_key for name, path in paths.items() if (facet_key := _facet_key_of(path, keys))
-    }
+    allowed = {name: path.facet_key for name, path in paths.items() if path.facet_key in keys}
     names = list(dict.fromkeys(names))
     if invalid := [name for name in names if name not in allowed]:
         raise ApiError(

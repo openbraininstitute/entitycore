@@ -61,8 +61,26 @@ def nested_prefix(field_name: str, field_info: FieldInfo) -> str:
     return field_name
 
 
-# path of the nested filter containing a field (empty for the root filter), and the field name
-type FieldPath = tuple[tuple[str, ...], str]
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FieldPath:
+    """Path of a filter field.
+
+    Attributes:
+        node: path of the nested filter containing the field, empty for the root filter.
+        field: name of the field, with its operator, e.g. "name__in".
+    """
+
+    node: tuple[str, ...]
+    field: str
+
+    @property
+    def facet_key(self) -> str:
+        """Key of the facet that the field would belong to.
+
+        The key of the nested filter for a nested field, e.g. "subject.species", and the column
+        for a field of the root filter, e.g. "workflow_type" for "workflow_type__in".
+        """
+        return ".".join(self.node) if self.node else self.field.split(NESTED_SEPARATOR)[0]
 
 
 @functools.cache
@@ -74,7 +92,7 @@ def flat_field_paths(filter_model: type[CustomFilter]) -> dict[str, FieldPath]:
 
     Example:
         For `CellMorphologyFilter`, "subject__species__name__in" is mapped to
-        `(("subject", "species"), "name__in")`.
+        `FieldPath(node=("subject", "species"), field="name__in")`.
     """
     result: dict[str, FieldPath] = {}
 
@@ -83,7 +101,7 @@ def flat_field_paths(filter_model: type[CustomFilter]) -> dict[str, FieldPath]:
             if nested := nested_filter_type(field.annotation):
                 walk(nested, (*node, name), f"{nested_prefix(name, field)}{NESTED_SEPARATOR}")
             elif name != cls.Constants.ordering_field_name:
-                result[f"{prefix}{name}"] = (node, name)
+                result[f"{prefix}{name}"] = FieldPath(node=node, field=name)
 
     walk(filter_model, (), "")
     return result
@@ -319,15 +337,15 @@ class CustomFilter[T: DeclarativeBase](Filter):
         Fields in nested filters that are not set are ignored.
 
         Args:
-            paths: paths of the fields to remove, e.g. `[(("subject", "species"), "name")]`.
+            paths: paths of the fields to remove.
         """
         result = self.model_copy(deep=True)
-        for node_path, field_name in paths:
+        for path in paths:
             node: CustomFilter | None = result
-            for part in node_path:
+            for part in path.node:
                 node = getattr(node, part)
                 if node is None:
                     break
             else:
-                setattr(node, field_name, None)
+                setattr(node, path.field, None)
         return result

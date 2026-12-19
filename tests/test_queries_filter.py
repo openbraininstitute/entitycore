@@ -4,7 +4,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.queries.filter import filter_from_db
+from app.errors import ApiError
+from app.filters.cell_morphology import CellMorphologyFilter
+from app.filters.workflow_run import WorkflowRunFilter
+from app.queries.filter import filter_from_db, resolve_facet_exclude
 
 
 def test_filter_from_db_raises_on_invalid_facet_key():
@@ -13,3 +16,47 @@ def test_filter_from_db_raises_on_invalid_facet_key():
     filter_model = MagicMock()
     with pytest.raises(RuntimeError, match="Not allowed as facet_key"):
         filter_from_db(query, filter_model, join_specs={}, facet_key="nonexistent")
+
+
+def test_resolve_facet_exclude():
+    result = resolve_facet_exclude(
+        CellMorphologyFilter,
+        facet_keys=["subject.species", "brain_region", "mtype"],
+        names=["subject__species__name__in", "brain_region__acronym", "subject__species__id"],
+    )
+    assert result == {
+        "subject.species": [(("subject", "species"), "name__in"), (("subject", "species"), "id")],
+        "brain_region": [(("brain_region",), "acronym")],
+    }
+
+    result = resolve_facet_exclude(
+        WorkflowRunFilter,
+        facet_keys=["workflow_type", "created_by"],
+        names=["workflow_type__in", "workflow_type__in", "created_by__sub_id"],
+    )
+    assert result == {
+        "workflow_type": [((), "workflow_type__in")],
+        "created_by": [(("created_by",), "sub_id")],
+    }
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["unknown"],
+        ["name"],  # a filter without facet
+        ["subject__name"],  # the facet is subject.species, not subject
+        ["order_by"],
+    ],
+)
+def test_resolve_facet_exclude_invalid(names):
+    with pytest.raises(ApiError) as exc_info:
+        resolve_facet_exclude(
+            CellMorphologyFilter, facet_keys=["subject.species", "mtype"], names=names
+        )
+    error = exc_info.value
+    assert error.http_status_code == 422
+    assert error.details["invalid_values"] == names
+    assert "subject__species__name__in" in error.details["allowed_values"]
+    assert "mtype__pref_label" in error.details["allowed_values"]
+    assert "subject__name" not in error.details["allowed_values"]

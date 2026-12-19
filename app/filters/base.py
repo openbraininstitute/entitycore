@@ -1,8 +1,10 @@
+import functools
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from operator import attrgetter
 from types import UnionType
-from typing import Annotated, Any, cast, get_args, get_origin
+from typing import Annotated, Any, Self, cast, get_args, get_origin
 
 from fastapi_filter.contrib.sqlalchemy import Filter
 from fastapi_filter.contrib.sqlalchemy.filter import (
@@ -57,6 +59,34 @@ def nested_prefix(field_name: str, field_info: FieldInfo) -> str:
         if isinstance(meta, Prefix):
             return meta.value
     return field_name
+
+
+# path of the nested filter containing a field (empty for the root filter), and the field name
+type FieldPath = tuple[tuple[str, ...], str]
+
+
+@functools.cache
+def flat_field_paths(filter_model: type[CustomFilter]) -> dict[str, FieldPath]:
+    """Map the query param names of a filter to the paths of their fields.
+
+    The names are the same as the query params built by `app.dependencies.filter`, without
+    `order_by`: nested filters are prefixed by their field name or `Prefix`.
+
+    Example:
+        For `CellMorphologyFilter`, "subject__species__name__in" is mapped to
+        `(("subject", "species"), "name__in")`.
+    """
+    result: dict[str, FieldPath] = {}
+
+    def walk(cls: type[CustomFilter], node: tuple[str, ...], prefix: str) -> None:
+        for name, field in cls.model_fields.items():
+            if nested := nested_filter_type(field.annotation):
+                walk(nested, (*node, name), f"{nested_prefix(name, field)}{NESTED_SEPARATOR}")
+            elif name != cls.Constants.ordering_field_name:
+                result[f"{prefix}{name}"] = (node, name)
+
+    walk(filter_model, (), "")
+    return result
 
 
 class CustomFilter[T: DeclarativeBase](Filter):
@@ -282,3 +312,22 @@ class CustomFilter[T: DeclarativeBase](Filter):
             for _, field_name in self._separate_ordering_direction_value()
             if NESTED_SEPARATOR in field_name
         ]
+
+    def without_fields(self, paths: Iterable[FieldPath]) -> Self:
+        """Return a deep copy with the given fields set to None.
+
+        Fields in nested filters that are not set are ignored.
+
+        Args:
+            paths: paths of the fields to remove, e.g. `[(("subject", "species"), "name")]`.
+        """
+        result = self.model_copy(deep=True)
+        for node_path, field_name in paths:
+            node: CustomFilter | None = result
+            for part in node_path:
+                node = getattr(node, part)
+                if node is None:
+                    break
+            else:
+                setattr(node, field_name, None)
+        return result

@@ -106,8 +106,18 @@ def _get_facets(
     return facets
 
 
+FACET_EXCLUDE_DESCRIPTION = (
+    "Filter query param that its own facet ignores, while the other facets and the results "
+    "still apply it, e.g. `mtype__pref_label__in`: the `mtype` facet then lists the values that "
+    "can be added to the selection. Repeat the param for several filters. The allowed values are "
+    "the filters of the endpoint belonging to a facet."
+)
+
+
 class WithFacets(BaseModel):
     with_facets: bool = False
+    # Field(Query(...)) because a list in a model used with Depends() would be read from the body
+    facet_exclude: list[str] = Field(Query(default=[], description=FACET_EXCLUDE_DESCRIPTION))
 
     def __call__(
         self,

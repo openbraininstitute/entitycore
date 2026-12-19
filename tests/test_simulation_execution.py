@@ -369,3 +369,17 @@ def test_update_one__fail_if_generated_ids_exists(
         entity_id_2=simulation_result.id,
         constructor_func=create_id,
     )
+
+
+def test_facet_exclude_without_facets(client):
+    # the endpoint accepts with_facets, but has no facets, so no filter can be excluded
+    error = assert_request(
+        client.get,
+        url=ROUTE,
+        params={"with_facets": True, "facet_exclude": "created_by__pref_label"},
+        expected_status_code=422,
+    ).json()
+    assert error["details"] == {
+        "invalid_values": ["created_by__pref_label"],
+        "allowed_values": [],
+    }

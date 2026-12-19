@@ -1,9 +1,13 @@
+from collections import defaultdict
+from collections.abc import Iterable
+from http import HTTPStatus
 from itertools import chain
 
 import sqlalchemy as sa
 
 from app.db.model import Identifiable
-from app.filters.base import NESTED_SEPARATOR, CustomFilter
+from app.errors import ApiError, ApiErrorCode
+from app.filters.base import NESTED_SEPARATOR, CustomFilter, FieldPath, flat_field_paths
 from app.logger import L
 from app.queries.types import JoinSpecMap
 from app.queries.utils import expand_dotted_key
@@ -68,3 +72,39 @@ def filter_from_db[I: Identifiable](
             L.debug("Applying sort join for {!r}", name)
             query = spec.apply_join(query)
     return query
+
+
+def resolve_facet_exclude(
+    filter_model: type[CustomFilter],
+    facet_keys: Iterable[str],
+    names: Iterable[str],
+) -> dict[str, list[FieldPath]]:
+    """Group by facet key the filter fields that their own facet must ignore.
+
+    A field of a nested filter belongs to the facet of that nested filter, e.g.
+    "subject__species__name__in" to "subject.species"; a field of the root filter belongs to the
+    facet of its column, e.g. "workflow_type__in" to "workflow_type".
+
+    Args:
+        filter_model: filter class of the endpoint.
+        facet_keys: facet keys of the endpoint.
+        names: query param names of the filters, as passed in `facet_exclude`.
+
+    Raises:
+        ApiError: if a name is not a filter of the endpoint, or it doesn't belong to a facet.
+    """
+    keys = set(facet_keys)
+    paths = flat_field_paths(filter_model)
+    allowed = {name: path.facet_key for name, path in paths.items() if path.facet_key in keys}
+    names = list(dict.fromkeys(names))
+    if invalid := [name for name in names if name not in allowed]:
+        raise ApiError(
+            message="Invalid facet_exclude values",
+            error_code=ApiErrorCode.INVALID_REQUEST,
+            http_status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+            details={"invalid_values": invalid, "allowed_values": sorted(allowed)},
+        )
+    result: defaultdict[str, list[FieldPath]] = defaultdict(list)
+    for name in names:
+        result[allowed[name]].append(paths[name])
+    return dict(result)

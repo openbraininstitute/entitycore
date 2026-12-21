@@ -1,9 +1,9 @@
 import functools
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from operator import attrgetter
-from types import UnionType
+from types import MappingProxyType, UnionType
 from typing import Annotated, Any, Self, cast, get_args, get_origin
 
 from fastapi_filter.contrib.sqlalchemy import Filter
@@ -84,7 +84,7 @@ def nested_prefix(field_name: str, field_info: FieldInfo) -> str:
 
 
 @functools.cache
-def flat_field_paths(filter_model: type[CustomFilter]) -> dict[str, FieldPath]:
+def flat_field_paths(filter_model: type[CustomFilter]) -> Mapping[str, FieldPath]:
     """Map the query param names of a filter to the paths of their fields.
 
     The names are the same as the query params built by `app.dependencies.filter`, without
@@ -104,7 +104,8 @@ def flat_field_paths(filter_model: type[CustomFilter]) -> dict[str, FieldPath]:
                 result[f"{prefix}{name}"] = FieldPath(node=node, field=name)
 
     walk(filter_model, (), "")
-    return result
+    # read-only, because the cached result is shared by all the requests
+    return MappingProxyType(result)
 
 
 class CustomFilter[T: DeclarativeBase](Filter):

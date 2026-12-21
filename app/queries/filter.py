@@ -99,7 +99,7 @@ def resolve_facet_exclude(
     names = list(dict.fromkeys(names))
     if invalid := [name for name in names if name not in allowed]:
         raise ApiError(
-            message="Invalid facet_exclude values",
+            message="Invalid `facet_exclude` values",
             error_code=ApiErrorCode.INVALID_REQUEST,
             http_status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             details={"invalid_values": invalid, "allowed_values": sorted(allowed)},

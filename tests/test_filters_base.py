@@ -7,7 +7,7 @@ import uuid
 import pytest
 
 import app.filters
-from app.dependencies.filter import _flatten_fields
+from app.dependencies.filter import _flatten_fields, _unflatten
 from app.filters.base import CustomFilter, FieldPath, flat_field_paths
 from app.filters.cell_morphology import CellMorphologyFilter
 from app.filters.single_neuron_synaptome_simulation import SingleNeuronSynaptomeSimulationFilter
@@ -33,6 +33,16 @@ def _all_filter_classes():
 def test_flat_field_paths_match_query_params(filter_model):
     query_params = set(_flatten_fields(filter_model)) - {"order_by"}
     assert set(flat_field_paths(filter_model)) == query_params
+
+
+@pytest.mark.parametrize("filter_model", _all_filter_classes(), ids=lambda c: c.__qualname__)
+def test_flat_field_paths_match_parsed_fields(filter_model):
+    # each query param is parsed into the field at its path
+    for name, path in flat_field_paths(filter_model).items():
+        node = _unflatten(filter_model, {name: None})
+        for part in path.node:
+            node = getattr(node, part)
+        assert path.field in node.model_fields_set, name
 
 
 def test_flat_field_paths():

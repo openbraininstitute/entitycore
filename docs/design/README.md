@@ -26,4 +26,3 @@ The status of each record is in its header.
 - [Replace the content of a file asset](2026-11-replaceable-assets.md)
 - [SpikeReportFile entity](2026-12-spike-report-file-entity.md)
 - [Listing of the workflows across types](2026-12-workflow-listing.md)
-- [Migrate legacy ion channel modeling rows to task configs](2026-12-legacy-ion-channel-modeling-migration.md)

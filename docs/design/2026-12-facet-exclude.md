@@ -49,5 +49,5 @@ The deprecated `created_by__sub_id` and `updated_by__sub_id` (and their `__in` v
 
 ## Follow-ups
 
-- core-web-app: send `facet_exclude` for the column filters with facet options, remove the second facets request of the Workflows page, and update `FILTERS.md`.
+- core-web-app: send `facet_exclude` for the column filters with facet options, and update `FILTERS.md` ([core-web-app#2269](https://github.com/openbraininstitute/core-web-app/pull/2269)); use it on the new Workflows page, without a second facets request ([core-web-app#2248](https://github.com/openbraininstitute/core-web-app/pull/2248), based on #2269).
 - A parameter to request only some facets.

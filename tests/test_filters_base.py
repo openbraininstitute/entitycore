@@ -4,6 +4,7 @@ import importlib
 import pkgutil
 import uuid
 
+import pydantic
 import pytest
 import sqlalchemy as sa
 
@@ -137,3 +138,10 @@ def test_platform_user_filter_remaps_sub_id():
     result.filter(sa.select(PlatformUser))
     assert result.model_fields_set == fields_set
     assert dict(result.filtering_fields) == {"id": sub_id}
+
+
+@pytest.mark.parametrize("value", ["user", 1])
+def test_platform_user_filter_invalid_input(value):
+    # the remap leaves non-dict input to the model validation
+    with pytest.raises(pydantic.ValidationError, match="valid dictionary or instance"):
+        WorkflowRunFilter.model_validate({"created_by": value})

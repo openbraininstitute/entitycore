@@ -36,6 +36,7 @@ def test_resolve_facet_exclude():
     result = resolve_facet_exclude(
         WorkflowRunFilter,
         facet_keys=["workflow_type", "created_by"],
+        # TODO: use created_by__id when the deprecated sub_id filters are removed
         names=["workflow_type__in", "workflow_type__in", "created_by__sub_id"],
     )
     assert result == {

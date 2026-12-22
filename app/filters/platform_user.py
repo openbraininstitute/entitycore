@@ -17,6 +17,8 @@ class NestedPlatformUserFilter(IdFilterMixin, PrefLabelMixin, CustomFilter):
     class Constants(CustomFilter.Constants):
         model = PlatformUser
 
+    # TODO: remove sub_id, sub_id__in and this method, that changes the filter in place; then
+    # simplify `_facet_filter_model_factory` in app/queries/common.py.
     def filter(self, query: Select, aliases: Aliases | None = None, **kwargs) -> Select:
         """Remap deprecated sub_id/sub_id__in to id/id__in for backward compatibility."""
         if self.sub_id is not None and self.id is None:

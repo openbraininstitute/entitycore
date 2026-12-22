@@ -543,6 +543,7 @@ def test_facets_facet_exclude(client):
     ]
 
     # the deprecated sub_id can be excluded too
+    # TODO: remove this case when the deprecated sub_id filters are removed
     response = get({"created_by__sub_id": USER_SUB_ID_2, "facet_exclude": "created_by__sub_id"})
     assert response["pagination"]["total_items"] == 1
     assert counts(response["facets"]["workflow_type"]) == [("circuit_extraction__campaign", 1)]

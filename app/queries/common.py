@@ -397,6 +397,8 @@ def _facet_filter_model_factory[I: Identifiable](
         return lambda _facet_key: filter_model
 
     # copied before filtering, because NestedPlatformUserFilter.filter replaces sub_id in place
+    # TODO: when the deprecated `sub_id` filters are removed, drop this copy and this factory,
+    # and use `filter_model.without_fields(paths)` directly in `_apply_filters`.
     original = filter_model.model_copy(deep=True)
 
     def get_filter_model(facet_key: str) -> CustomFilter[I]:

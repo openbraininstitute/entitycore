@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from http import HTTPStatus
 
 import sqlalchemy as sa
@@ -379,36 +379,6 @@ def _retrieve_rows[I: Identifiable](
     return db.execute(data_query).scalars().unique()
 
 
-def _facet_filter_model_factory[I: Identifiable](
-    filter_model: CustomFilter[I],
-    *,
-    facets: WithFacets | None,
-    name_to_facet_query_params: FacetQueryParamsMap | None,
-) -> Callable[[str], CustomFilter[I]]:
-    """Return a function giving the filter model of each facet, without its `facet_exclude`."""
-    facet_exclude = (
-        resolve_facet_exclude(
-            type(filter_model), name_to_facet_query_params or {}, facets.facet_exclude
-        )
-        if facets and facets.facet_exclude
-        else {}
-    )
-    if not facet_exclude:
-        return lambda _facet_key: filter_model
-
-    # copied before filtering, because NestedPlatformUserFilter.filter replaces sub_id in place
-    # TODO: when the deprecated `sub_id` filters are removed, drop this copy and this factory,
-    # and use `filter_model.without_fields(paths)` directly in `_apply_filters`.
-    original = filter_model.model_copy(deep=True)
-
-    def get_filter_model(facet_key: str) -> CustomFilter[I]:
-        if paths := facet_exclude.get(facet_key):
-            return original.without_fields(paths)
-        return filter_model
-
-    return get_filter_model
-
-
 def router_read_many[T: Schema, I: Identifiable](  # ruff:ignore[too-many-arguments]
     *,
     db: Session,
@@ -489,12 +459,17 @@ def router_read_many[T: Schema, I: Identifiable](  # ruff:ignore[too-many-argume
     base_query = filter_query
     description_vector = getattr(db_model_class, "description_vector", None)
 
-    facet_filter_model = _facet_filter_model_factory(
-        filter_model, facets=facets, name_to_facet_query_params=name_to_facet_query_params
+    facet_exclude = (
+        resolve_facet_exclude(
+            type(filter_model), name_to_facet_query_params or {}, facets.facet_exclude
+        )
+        if facets and facets.facet_exclude
+        else {}
     )
 
     def _apply_filters(q: sa.Select, *, facet_key: str | None = None) -> sa.Select:
-        model = facet_filter_model(facet_key) if facet_key else filter_model
+        paths = facet_exclude.get(facet_key) if facet_key else None
+        model = filter_model.without_fields(paths) if paths else filter_model
         if join_specs:
             q = filter_from_db(q, model, join_specs, facet_key=facet_key)
         q = model.filter(q, aliases=aliases)

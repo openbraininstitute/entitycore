@@ -36,12 +36,11 @@ def test_resolve_facet_exclude():
     result = resolve_facet_exclude(
         WorkflowRunFilter,
         facet_keys=["workflow_type", "created_by"],
-        # TODO: use created_by__id when the deprecated sub_id filters are removed
-        names=["workflow_type__in", "workflow_type__in", "created_by__sub_id"],
+        names=["workflow_type__in", "workflow_type__in", "created_by__id"],
     )
     assert result == {
         "workflow_type": [FieldPath(node=(), field="workflow_type__in")],
-        "created_by": [FieldPath(node=("created_by",), field="sub_id")],
+        "created_by": [FieldPath(node=("created_by",), field="id")],
     }
 
 
@@ -52,6 +51,7 @@ def test_resolve_facet_exclude():
         ["name"],  # a filter without facet
         ["subject__name"],  # the facet is subject.species, not subject
         ["order_by"],
+        ["created_by__sub_id"],  # deprecated
     ],
 )
 def test_resolve_facet_exclude_invalid(names):

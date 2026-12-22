@@ -5,11 +5,14 @@ import pkgutil
 import uuid
 
 import pytest
+import sqlalchemy as sa
 
 import app.filters
+from app.db.model import PlatformUser
 from app.dependencies.filter import _flatten_fields, _unflatten
 from app.filters.base import CustomFilter, FieldPath, flat_field_paths
 from app.filters.cell_morphology import CellMorphologyFilter
+from app.filters.platform_user import NestedPlatformUserFilter
 from app.filters.single_neuron_synaptome_simulation import SingleNeuronSynaptomeSimulationFilter
 from app.filters.workflow_run import WorkflowRunFilter
 
@@ -37,8 +40,10 @@ def test_flat_field_paths_match_query_params(filter_model):
 
 @pytest.mark.parametrize("filter_model", _all_filter_classes(), ids=lambda c: c.__qualname__)
 def test_flat_field_paths_match_parsed_fields(filter_model):
-    # each query param is parsed into the field at its path
+    # each query param is parsed into the field at its path, except the deprecated ones
     for name, path in flat_field_paths(filter_model).items():
+        if path.deprecated:
+            continue
         node = _unflatten(filter_model, {name: None})
         for part in path.node:
             node = getattr(node, part)
@@ -104,3 +109,27 @@ def test_without_fields_unset_node():
 )
 def test_field_path_facet_key(path, expected):
     assert path.facet_key == expected
+
+
+def test_flat_field_paths_deprecated():
+    paths = flat_field_paths(WorkflowRunFilter)
+    assert paths["created_by__sub_id"].deprecated
+    assert paths["created_by__sub_id__in"].deprecated
+    assert not paths["created_by__id"].deprecated
+
+
+def test_platform_user_filter_remaps_sub_id():
+    sub_id, other_id = uuid.uuid4(), uuid.uuid4()
+
+    result = NestedPlatformUserFilter(sub_id=sub_id, sub_id__in=[sub_id])
+    assert dict(result.filtering_fields) == {"id": sub_id, "id__in": [sub_id]}
+    assert "sub_id" not in result.model_fields_set
+
+    # id wins when both are given
+    result = NestedPlatformUserFilter(sub_id=sub_id, id=other_id)
+    assert dict(result.filtering_fields) == {"id": other_id}
+
+    # the filter is not changed while querying
+    result = NestedPlatformUserFilter.model_validate({"sub_id": sub_id})
+    result.filter(sa.select(PlatformUser))
+    assert dict(result.filtering_fields) == {"id": sub_id}

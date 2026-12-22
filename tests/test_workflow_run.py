@@ -542,15 +542,16 @@ def test_facets_facet_exclude(client):
         ("simulation_campaign__memodel", 1),
     ]
 
-    # the deprecated sub_id can be excluded too
-    # TODO: remove this case when the deprecated sub_id filters are removed
-    response = get({"created_by__sub_id": USER_SUB_ID_2, "facet_exclude": "created_by__sub_id"})
+    # the deprecated sub_id is replaced by id, so it's excluded as created_by__id
+    response = get({"created_by__sub_id": USER_SUB_ID_2, "facet_exclude": "created_by__id"})
     assert response["pagination"]["total_items"] == 1
     assert counts(response["facets"]["workflow_type"]) == [("circuit_extraction__campaign", 1)]
     assert counts(response["facets"]["created_by"]) == [("jd courcol", 5), ("other user", 1)]
 
 
-@pytest.mark.parametrize("facet_exclude", ["unknown", "name", "updated_by__pref_label"])
+@pytest.mark.parametrize(
+    "facet_exclude", ["unknown", "name", "updated_by__pref_label", "created_by__sub_id"]
+)
 def test_facets_facet_exclude_invalid(client, facet_exclude):
     error = assert_request(
         client.get,

@@ -40,10 +40,12 @@ class FieldPath:
     Attributes:
         node: path of the nested filter containing the field, empty for the root filter.
         field: name of the field, with its operator, e.g. "name__in".
+        deprecated: whether the query param is deprecated.
     """
 
     node: tuple[str, ...]
     field: str
+    deprecated: bool = False
 
     @property
     def facet_key(self) -> str:
@@ -101,7 +103,9 @@ def flat_field_paths(filter_model: type[CustomFilter]) -> Mapping[str, FieldPath
             if nested := nested_filter_type(field.annotation):
                 walk(nested, (*node, name), f"{nested_prefix(name, field)}{NESTED_SEPARATOR}")
             elif name != cls.Constants.ordering_field_name:
-                result[f"{prefix}{name}"] = FieldPath(node=node, field=name)
+                # Field(Query(...)) keeps the query param options, e.g. deprecated, in the default
+                deprecated = bool(field.deprecated or getattr(field.default, "deprecated", None))
+                result[f"{prefix}{name}"] = FieldPath(node=node, field=name, deprecated=deprecated)
 
     walk(filter_model, (), "")
     # read-only, because the cached result is shared by all the requests

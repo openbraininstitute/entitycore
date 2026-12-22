@@ -91,11 +91,16 @@ def resolve_facet_exclude(
         names: query param names of the filters, as passed in `facet_exclude`.
 
     Raises:
-        ApiError: if a name is not a filter of the endpoint, or it doesn't belong to a facet.
+        ApiError: if a name is not a filter of the endpoint, it doesn't belong to a facet, or it's
+            deprecated.
     """
     keys = set(facet_keys)
     paths = flat_field_paths(filter_model)
-    allowed = {name: path.facet_key for name, path in paths.items() if path.facet_key in keys}
+    allowed = {
+        name: path.facet_key
+        for name, path in paths.items()
+        if path.facet_key in keys and not path.deprecated
+    }
     names = list(dict.fromkeys(names))
     if invalid := [name for name in names if name not in allowed]:
         raise ApiError(

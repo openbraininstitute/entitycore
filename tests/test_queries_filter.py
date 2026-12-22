@@ -51,7 +51,6 @@ def test_resolve_facet_exclude():
         ["name"],  # a filter without facet
         ["subject__name"],  # the facet is subject.species, not subject
         ["order_by"],
-        ["created_by__sub_id"],  # deprecated
     ],
 )
 def test_resolve_facet_exclude_invalid(names):
@@ -65,3 +64,20 @@ def test_resolve_facet_exclude_invalid(names):
     assert "subject__species__name__in" in error.details["allowed_values"]
     assert "mtype__pref_label" in error.details["allowed_values"]
     assert "subject__name" not in error.details["allowed_values"]
+
+
+def test_resolve_facet_exclude_deprecated():
+    # the deprecated sub_id filters belong to the created_by facet, but are not accepted
+    for name in ["created_by__sub_id", "created_by__sub_id__in"]:
+        with pytest.raises(ApiError) as exc_info:
+            resolve_facet_exclude(WorkflowRunFilter, facet_keys=["created_by"], names=[name])
+        allowed_values = exc_info.value.details["allowed_values"]
+        assert exc_info.value.details["invalid_values"] == [name]
+        assert "created_by__id" in allowed_values
+        assert "created_by__id__in" in allowed_values
+        assert not any("sub_id" in value for value in allowed_values)
+
+    result = resolve_facet_exclude(
+        WorkflowRunFilter, facet_keys=["created_by"], names=["created_by__id"]
+    )
+    assert result == {"created_by": [FieldPath(node=("created_by",), field="id")]}

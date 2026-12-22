@@ -29,7 +29,7 @@ A new query param of the list endpoints with facets, `facet_exclude`, lists the 
 
 The client lists the filters picked in each facet picker, e.g. the core-web-app grid lists the params of the column filters whose options come from a facet. The scopes set by a page, the category of the Workflows page and the pickers with static options aren't listed, so they keep restricting every facet.
 
-The deprecated `created_by__sub_id` and `updated_by__sub_id` (and their `__in` variants) are not accepted in `facet_exclude`: they are replaced by the `id` filters when the request is parsed, so the client has to exclude `created_by__id` instead.
+The deprecated `created_by__sub_id` and `updated_by__sub_id` (and their `__in` variants) are not accepted in `facet_exclude`: they are replaced by the `id` filters when the request is parsed, so the client has to exclude `created_by__id` or `created_by__id__in` instead (`updated_by__id` or `updated_by__id__in`).
 
 ## Alternatives considered
 

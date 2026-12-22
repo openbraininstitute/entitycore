@@ -125,11 +125,15 @@ def test_platform_user_filter_remaps_sub_id():
     assert dict(result.filtering_fields) == {"id": sub_id, "id__in": [sub_id]}
     assert "sub_id" not in result.model_fields_set
 
-    # id wins when both are given
+    # id and id__in win when both are given
     result = NestedPlatformUserFilter(sub_id=sub_id, id=other_id)
     assert dict(result.filtering_fields) == {"id": other_id}
+    result = NestedPlatformUserFilter(sub_id__in=[sub_id], id__in=[other_id])
+    assert dict(result.filtering_fields) == {"id__in": [other_id]}
 
     # the filter is not changed while querying
     result = NestedPlatformUserFilter.model_validate({"sub_id": sub_id})
+    fields_set = set(result.model_fields_set)
     result.filter(sa.select(PlatformUser))
+    assert result.model_fields_set == fields_set
     assert dict(result.filtering_fields) == {"id": sub_id}

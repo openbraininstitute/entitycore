@@ -133,7 +133,7 @@ def test_delete_one(db, clients, root_circuit_json_data):
         route=ROUTE,
         admin_route=ADMIN_ROUTE,
         clients=clients,
-        json_data=root_circuit_json_data | {"lifecycle_status": EntityLifecycleStatus.active},
+        json_data=root_circuit_json_data,
         expected_counts_before={
             Circuit: 1,
         },

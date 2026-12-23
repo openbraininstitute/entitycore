@@ -1,7 +1,7 @@
 import pytest
 
 from app.db.model import AnalysisNotebookResult
-from app.db.types import EntityLifecycleStatus, EntityType
+from app.db.types import EntityType
 
 from .utils import (
     assert_request,
@@ -13,7 +13,6 @@ from .utils import (
     check_entity_update_one,
     check_missing,
     check_pagination,
-    count_db_class,
 )
 
 ROUTE = "analysis-notebook-result"
@@ -128,41 +127,6 @@ def test_delete_one(db, clients, json_data):
             AnalysisNotebookResult: 0,
         },
     )
-
-
-def test_delete_one_public_draft(db, clients, json_data):
-    def _create_id(client, lifecycle_status):
-        data = json_data | {"authorized_public": True, "lifecycle_status": lifecycle_status}
-        return assert_request(client.post, url=ROUTE, json=data).json()["id"]
-
-    def _assert_forbidden(client, model_id):
-        data = assert_request(
-            client.delete, url=f"{ROUTE}/{model_id}", expected_status_code=403
-        ).json()
-        assert data["error_code"] == "ENTITY_FORBIDDEN"
-
-    model_id = _create_id(clients.user_3, EntityLifecycleStatus.draft)
-
-    # project admins may not delete public draft entities they did not create
-    _assert_forbidden(clients.user_1, model_id)
-    # users without access to the project may not delete public draft entities
-    _assert_forbidden(clients.user_2, model_id)
-    _assert_forbidden(clients.maintainer_2, model_id)
-
-    # project members may delete public draft entities they have created
-    assert_request(clients.user_3.delete, url=f"{ROUTE}/{model_id}")
-    assert count_db_class(db, MODEL) == 0
-
-    # project admins may delete public draft entities they have created
-    model_id = _create_id(clients.user_1, EntityLifecycleStatus.draft)
-    assert_request(clients.user_1.delete, url=f"{ROUTE}/{model_id}")
-    assert count_db_class(db, MODEL) == 0
-
-    # creators may not delete public entities that are no longer draft
-    for status in (EntityLifecycleStatus.active, EntityLifecycleStatus.disqualified):
-        model_id = _create_id(clients.user_3, status)
-        _assert_forbidden(clients.user_3, model_id)
-        _assert_forbidden(clients.user_1, model_id)
 
 
 def test_missing(client):

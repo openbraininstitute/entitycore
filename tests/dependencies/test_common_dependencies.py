@@ -1,18 +1,18 @@
 import pytest
 
-from app.dependencies.common import WithFacets, facets_query
+from app.dependencies import common as test_module
 from app.errors import ApiError
 
 
 def test_with_facets_defaults():
-    assert WithFacets().facet_exclude == []
-    assert WithFacets(with_facets=True).facet_exclude == []
-    assert facets_query() == WithFacets()
+    assert test_module.WithFacets().facet_exclude == []
+    assert test_module.WithFacets(with_facets=True).facet_exclude == []
+    assert test_module.facets_query() == test_module.WithFacets()
 
 
 def test_with_facets_facet_exclude():
-    result = facets_query(with_facets=True, facet_exclude=["workflow_type"])
-    assert result == WithFacets(with_facets=True, facet_exclude=["workflow_type"])
+    result = test_module.facets_query(with_facets=True, facet_exclude=["workflow_type"])
+    assert result == test_module.WithFacets(with_facets=True, facet_exclude=["workflow_type"])
 
     with pytest.raises(ApiError, match="requires `with_facets=true`"):
-        WithFacets(facet_exclude=["workflow_type"])
+        test_module.WithFacets(facet_exclude=["workflow_type"])

@@ -1,6 +1,6 @@
 import functools
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from operator import attrgetter
 from types import MappingProxyType, UnionType
@@ -85,31 +85,53 @@ def nested_prefix(field_name: str, field_info: FieldInfo) -> str:
     return field_name
 
 
+def iter_flat_fields(
+    filter_model: type[CustomFilter],
+) -> Iterator[tuple[str, FieldPath, FieldInfo]]:
+    """Yield the query param name, the path and the field info of each field of a filter.
+
+    Nested filters are prefixed by their field name or `Prefix`, without accumulating the
+    prefixes of their parents, and their `order_by` is skipped. Two fields with the same query
+    param name raise ValueError.
+    """
+    seen: set[str] = set()
+
+    def walk(
+        cls: type[CustomFilter], node: tuple[str, ...], prefix: str
+    ) -> Iterator[tuple[str, FieldPath, FieldInfo]]:
+        for name, field in cls.model_fields.items():
+            if nested := nested_filter_type(field.annotation):
+                prefix_ = f"{nested_prefix(name, field)}{NESTED_SEPARATOR}"
+                yield from walk(nested, (*node, name), prefix_)
+                continue
+            if node and name == cls.Constants.ordering_field_name:
+                continue
+            flat = f"{prefix}{name}"
+            if flat in seen:
+                msg = f"Duplicate query parameter {flat!r} in {cls.__name__}"
+                raise ValueError(msg)
+            seen.add(flat)
+            # Field(Query(...)) keeps the query param options, e.g. deprecated, in the default
+            deprecated = bool(field.deprecated or getattr(field.default, "deprecated", None))
+            yield flat, FieldPath(node=node, field=name, deprecated=deprecated), field
+
+    yield from walk(filter_model, (), "")
+
+
 @functools.cache
 def flat_field_paths(filter_model: type[CustomFilter]) -> Mapping[str, FieldPath]:
-    """Map the query param names of a filter to the paths of their fields.
-
-    The names are the same as the query params built by `app.dependencies.filter`, without
-    `order_by`: nested filters are prefixed by their field name or `Prefix`.
+    """Map the query param names of a filter, without `order_by`, to the paths of their fields.
 
     Example:
         For `CellMorphologyFilter`, "subject__species__name__in" is mapped to
         `FieldPath(node=("subject", "species"), field="name__in")`.
     """
-    result: dict[str, FieldPath] = {}
-
-    def walk(cls: type[CustomFilter], node: tuple[str, ...], prefix: str) -> None:
-        for name, field in cls.model_fields.items():
-            if nested := nested_filter_type(field.annotation):
-                walk(nested, (*node, name), f"{nested_prefix(name, field)}{NESTED_SEPARATOR}")
-            elif name != cls.Constants.ordering_field_name:
-                # Field(Query(...)) keeps the query param options, e.g. deprecated, in the default
-                deprecated = bool(field.deprecated or getattr(field.default, "deprecated", None))
-                result[f"{prefix}{name}"] = FieldPath(node=node, field=name, deprecated=deprecated)
-
-    walk(filter_model, (), "")
+    # order_by is a query param, but not a filter field
+    ordering_field = filter_model.Constants.ordering_field_name
     # read-only, because the cached result is shared by all the requests
-    return MappingProxyType(result)
+    return MappingProxyType(
+        {flat: path for flat, path, _ in iter_flat_fields(filter_model) if flat != ordering_field}
+    )
 
 
 class CustomFilter[T: DeclarativeBase](Filter):
@@ -339,7 +361,7 @@ class CustomFilter[T: DeclarativeBase](Filter):
     def without_fields(self, paths: Iterable[FieldPath]) -> Self:
         """Return a deep copy with the given fields set to None.
 
-        Fields in nested filters that are not set are ignored.
+        Paths through a nested filter that is None are skipped.
 
         Args:
             paths: paths of the fields to remove.

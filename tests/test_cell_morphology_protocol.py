@@ -450,7 +450,7 @@ def test_delete_one(db, clients, json_data):
         route=ROUTE,
         admin_route=ADMIN_ROUTE,
         clients=clients,
-        json_data=json_data,
+        json_data=json_data | {"lifecycle_status": EntityLifecycleStatus.active},
         expected_counts_before={
             CellMorphologyProtocol: 1,
         },

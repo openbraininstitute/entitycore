@@ -108,6 +108,19 @@ def _get_facets(
 
 class WithFacets(BaseModel):
     with_facets: bool = False
+    facet_exclude: list[str] = []
+
+    @model_validator(mode="after")
+    def check_facet_exclude(self):
+        """Check that facet_exclude is used only with with_facets."""
+        if self.facet_exclude and not self.with_facets:
+            raise ApiError(
+                message="`facet_exclude` requires `with_facets=true`",
+                error_code=ApiErrorCode.INVALID_REQUEST,
+                http_status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                details={"facet_exclude": self.facet_exclude},
+            )
+        return self
 
     def __call__(
         self,
@@ -125,6 +138,23 @@ class WithFacets(BaseModel):
             name_to_facet_query_params,
             count_distinct_field,
         )
+
+
+def facets_query(
+    *,
+    with_facets: bool = False,
+    facet_exclude: Annotated[
+        tuple[str, ...],
+        Query(
+            description=(
+                "Filter ignored by its own facet, e.g. `mtype__pref_label__in`. Repeatable, "
+                "requires `with_facets=true`."
+            ),
+        ),
+    ] = (),
+) -> WithFacets:
+    """Return the facet query params."""
+    return WithFacets(with_facets=with_facets, facet_exclude=list(facet_exclude))
 
 
 class Search[T: DeclarativeBase](BaseModel):
@@ -219,7 +249,7 @@ class DerivationQuery(BaseModel):
 
 
 PaginationQuery = Annotated[PaginationRequest, Depends(PaginationRequest)]
-FacetsDep = Annotated[WithFacets, Depends()]
+FacetsDep = Annotated[WithFacets, Depends(facets_query)]
 SearchDep = Annotated[Search, Depends()]
 InBrainRegionDep = Annotated[InBrainRegionQuery, Depends()]
 DerivationQueryDep = Annotated[DerivationQuery, Depends()]

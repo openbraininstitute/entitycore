@@ -9,6 +9,7 @@ from pydantic.fields import FieldInfo
 from app.filters.base import (
     NESTED_SEPARATOR,
     CustomFilter,
+    iter_flat_fields,
     nested_filter_type,
     nested_prefix,
 )
@@ -43,44 +44,20 @@ def _as_query_field(
     return field.annotation, info
 
 
-def _flatten_fields(
-    filter_model: type[CustomFilter],
-    *,
-    prefix: str = "",
-    fields: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Expand nested filters into flat query fields prefixed by their field name or `Prefix`.
-
-    Parent prefixes are not accumulated.
-    """
+def _flatten_fields(filter_model: type[CustomFilter]) -> dict[str, Any]:
+    """Expand nested filters into flat query fields prefixed by their field name or `Prefix`."""
     ordering_fields: list[str] | None = getattr(
         filter_model.Constants, "ordering_model_fields", None
     )
     ordering_field = filter_model.Constants.ordering_field_name
-    if fields is None:
-        fields = {}
-
-    for name, field in filter_model.model_fields.items():
-        nested = nested_filter_type(field.annotation)
-        if nested is not None:
-            abs_prefix = nested_prefix(name, field)
-            _flatten_fields(nested, prefix=f"{abs_prefix}{NESTED_SEPARATOR}", fields=fields)
-            continue
-
-        if prefix and name == ordering_field:
-            continue
-
-        flat = f"{prefix}{name}"
-        if flat in fields:
-            msg = f"Duplicate query parameter {flat!r} in {filter_model.__name__}"
-            raise ValueError(msg)
+    fields: dict[str, Any] = {}
+    for flat, _path, field in iter_flat_fields(filter_model):
         json_schema_extra = (
             _order_by_schema_extra(ordering_fields)
-            if name == ordering_field and ordering_fields
+            if flat == ordering_field and ordering_fields
             else None
         )
         fields[flat] = _as_query_field(field, json_schema_extra)
-
     return fields
 
 

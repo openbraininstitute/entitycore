@@ -362,6 +362,23 @@ def test_family_queries(db, client, subject_id, user_id, species_id, cell_morpho
         response = get_response("hier0", region, direction=direction)
         assert len(response) == expected
 
+    # facet_exclude doesn't remove within_brain_region_* from the brain_region facet
+    data = utils.assert_request(
+        client.get,
+        url="/cell-morphology",
+        params={
+            "within_brain_region_brain_region_id": brain_regions0["blue"].id,
+            "within_brain_region_direction": "descendants",
+            "brain_region__name": brain_regions0["red"].name,
+            "facet_exclude": "brain_region__name",
+            "with_facets": True,
+        },
+    ).json()
+    assert len(data["data"]) == 1
+    assert sorted((f["id"], f["count"]) for f in data["facets"]["brain_region"]) == sorted(
+        (str(brain_regions0[acronym].id), 1) for acronym in ("blue", "red")
+    )
+
     for direction, region, expected in (
         ("descendants", "root", 11),
         ("descendants", "RegionA", 7),

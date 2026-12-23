@@ -501,6 +501,81 @@ def test_facets(client, user_id):
     assert [(f["label"], f["count"]) for f in facets["created_by"]] == [("other user", 1)]
 
 
+@pytest.mark.usefixtures("workflows")
+def test_facets_facet_exclude(client):
+    def get(params):
+        return assert_request(client.get, url=ROUTE, params={"with_facets": True, **params}).json()
+
+    def counts(facet):
+        return [(f["label"], f["count"]) for f in facet]
+
+    # each facet ignores its own excluded filters, the results and the other facets apply them
+    response = get(
+        {
+            "created_by__pref_label__in": ["jd courcol"],
+            "workflow_type__in": ["memodel_build__campaign", "circuit_extraction__campaign"],
+            "facet_exclude": ["created_by__pref_label__in", "workflow_type__in"],
+        }
+    )
+    assert _names(response["data"]) == ["memodel-build"]
+    assert response["pagination"]["total_items"] == 1
+    assert counts(response["facets"]["workflow_type"]) == [
+        ("memodel_build__campaign", 1),
+        ("simulation_campaign__circuit__microcircuit", 1),
+        ("simulation_campaign__circuit__whole_brain", 1),
+        ("simulation_campaign__ion_channel_model", 1),
+        ("simulation_campaign__memodel", 1),
+    ]
+    assert counts(response["facets"]["created_by"]) == [("jd courcol", 1), ("other user", 1)]
+
+    # a filter not in facet_exclude, e.g. a scope set by the client, applies to every facet
+    response = get(
+        {
+            "workflow_type__in": ["memodel_build__campaign", "simulation_campaign__memodel"],
+            "workflow_type": "memodel_build__campaign",
+            "facet_exclude": "workflow_type",
+        }
+    )
+    assert _names(response["data"]) == ["memodel-build"]
+    assert counts(response["facets"]["workflow_type"]) == [
+        ("memodel_build__campaign", 1),
+        ("simulation_campaign__memodel", 1),
+    ]
+
+    # the deprecated sub_id is replaced by id, so it's excluded as created_by__id
+    response = get({"created_by__sub_id": USER_SUB_ID_2, "facet_exclude": "created_by__id"})
+    assert response["pagination"]["total_items"] == 1
+    assert counts(response["facets"]["workflow_type"]) == [("circuit_extraction__campaign", 1)]
+    assert counts(response["facets"]["created_by"]) == [("jd courcol", 5), ("other user", 1)]
+
+
+@pytest.mark.parametrize(
+    "facet_exclude", ["unknown", "name", "updated_by__pref_label", "created_by__sub_id"]
+)
+def test_facets_facet_exclude_invalid(client, facet_exclude):
+    error = assert_request(
+        client.get,
+        url=ROUTE,
+        params={"with_facets": True, "facet_exclude": facet_exclude},
+        expected_status_code=422,
+    ).json()
+    assert error["error_code"] == "INVALID_REQUEST"
+    assert error["details"]["invalid_values"] == [facet_exclude]
+    assert "workflow_type__in" in error["details"]["allowed_values"]
+    assert "created_by__pref_label" in error["details"]["allowed_values"]
+
+
+def test_facets_facet_exclude_without_with_facets(client):
+    error = assert_request(
+        client.get,
+        url=ROUTE,
+        params={"facet_exclude": "workflow_type"},
+        expected_status_code=422,
+    ).json()
+    assert error["message"] == "`facet_exclude` requires `with_facets=true`"
+    assert error["details"] == {"facet_exclude": ["workflow_type"]}
+
+
 def test_entity_routes_not_shadowed(client, workflows):
     entity_id = workflows["memodel-build"]
     data = assert_request(client.get, url=f"/entity/{entity_id}").json()

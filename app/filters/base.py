@@ -1,8 +1,10 @@
+import functools
 from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from operator import attrgetter
-from types import UnionType
-from typing import Annotated, Any, cast, get_args, get_origin
+from types import MappingProxyType, UnionType
+from typing import Annotated, Any, Self, cast, get_args, get_origin
 
 from fastapi_filter.contrib.sqlalchemy import Filter
 from fastapi_filter.contrib.sqlalchemy.filter import (
@@ -31,6 +33,30 @@ class Prefix:
     value: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FieldPath:
+    """Path of a filter field.
+
+    Attributes:
+        node: path of the nested filter containing the field, empty for the root filter.
+        field: name of the field, with its operator, e.g. "name__in".
+        deprecated: whether the query param is deprecated.
+    """
+
+    node: tuple[str, ...]
+    field: str
+    deprecated: bool = False
+
+    @property
+    def facet_key(self) -> str:
+        """Key of the facet that the field would belong to.
+
+        The key of the nested filter for a nested field, e.g. "subject.species", and the column
+        for a field of the root filter, e.g. "workflow_type" for "workflow_type__in".
+        """
+        return ".".join(self.node) if self.node else self.field.split(NESTED_SEPARATOR)[0]
+
+
 def _is_filter_type(annotation: Any) -> bool:
     return isinstance(annotation, type) and issubclass(annotation, CustomFilter)
 
@@ -57,6 +83,55 @@ def nested_prefix(field_name: str, field_info: FieldInfo) -> str:
         if isinstance(meta, Prefix):
             return meta.value
     return field_name
+
+
+def iter_flat_fields(
+    filter_model: type[CustomFilter],
+) -> Iterator[tuple[str, FieldPath, FieldInfo]]:
+    """Yield the query param name, the path and the field info of each field of a filter.
+
+    Nested filters are prefixed by their field name or `Prefix`, without accumulating the
+    prefixes of their parents, and their `order_by` is skipped. Two fields with the same query
+    param name raise ValueError.
+    """
+    seen: set[str] = set()
+
+    def walk(
+        cls: type[CustomFilter], node: tuple[str, ...], prefix: str
+    ) -> Iterator[tuple[str, FieldPath, FieldInfo]]:
+        for name, field in cls.model_fields.items():
+            if nested := nested_filter_type(field.annotation):
+                prefix_ = f"{nested_prefix(name, field)}{NESTED_SEPARATOR}"
+                yield from walk(nested, (*node, name), prefix_)
+                continue
+            if node and name == cls.Constants.ordering_field_name:
+                continue
+            flat = f"{prefix}{name}"
+            if flat in seen:
+                msg = f"Duplicate query parameter {flat!r} in {cls.__name__}"
+                raise ValueError(msg)
+            seen.add(flat)
+            # Field(Query(...)) keeps the query param options, e.g. deprecated, in the default
+            deprecated = bool(field.deprecated or getattr(field.default, "deprecated", None))
+            yield flat, FieldPath(node=node, field=name, deprecated=deprecated), field
+
+    yield from walk(filter_model, (), "")
+
+
+@functools.cache
+def flat_field_paths(filter_model: type[CustomFilter]) -> Mapping[str, FieldPath]:
+    """Map the query param names of a filter, without `order_by`, to the paths of their fields.
+
+    Example:
+        For `CellMorphologyFilter`, "subject__species__name__in" is mapped to
+        `FieldPath(node=("subject", "species"), field="name__in")`.
+    """
+    # order_by is a query param, but not a filter field
+    ordering_field = filter_model.Constants.ordering_field_name
+    # read-only, because the cached result is shared by all the requests
+    return MappingProxyType(
+        {flat: path for flat, path, _ in iter_flat_fields(filter_model) if flat != ordering_field}
+    )
 
 
 class CustomFilter[T: DeclarativeBase](Filter):
@@ -282,3 +357,22 @@ class CustomFilter[T: DeclarativeBase](Filter):
             for _, field_name in self._separate_ordering_direction_value()
             if NESTED_SEPARATOR in field_name
         ]
+
+    def without_fields(self, paths: Iterable[FieldPath]) -> Self:
+        """Return a deep copy with the given fields set to None.
+
+        Paths through a nested filter that is None are skipped.
+
+        Args:
+            paths: paths of the fields to remove.
+        """
+        result = self.model_copy(deep=True)
+        for path in paths:
+            node: CustomFilter | None = result
+            for part in path.node:
+                node = getattr(node, part)
+                if node is None:
+                    break
+            else:
+                setattr(node, path.field, None)
+        return result

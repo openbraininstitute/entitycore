@@ -551,6 +551,25 @@ def test_query_cell_morphology(db, client, brain_region_id, user_id, cell_morpho
         ],
     }
 
+    # with facet_exclude, the species facet ignores its own filter, the other facets apply it
+    data = assert_request(
+        client.get,
+        url=ROUTE,
+        params={
+            "subject__species__name": "TestSpecies1",
+            "facet_exclude": "subject__species__name",
+            "with_facets": True,
+        },
+    ).json()
+    assert len(data["data"]) == 6
+    assert data["facets"]["species"] == [
+        {"id": str(species1.id), "label": "TestSpecies1", "count": 6, "type": "subject.species"},
+        {"id": str(species2.id), "label": "TestSpecies2", "count": 5, "type": "subject.species"},
+    ]
+    assert data["facets"]["strain"] == [
+        {"id": str(strain1.id), "label": "TestStrain1", "count": 6, "type": "subject.strain"}
+    ]
+
     data = assert_request(
         client.get,
         url=ROUTE,

@@ -76,11 +76,17 @@ def _assert_gone_via_api(clients, route, entity_id):
     ids=["plain", "calibration", "validation", "calibration+validations"],
 )
 def test_memodel_delete_cascades(
-    db, clients, client, memodel_id, morphology_id, with_calibration, n_validations
+    db,
+    clients,
+    client,
+    memodel_id,
+    ion_channel_recording_id_minimal,
+    with_calibration,
+    n_validations,
 ):
     cal_id = _post_calibration(client, memodel_id) if with_calibration else None
     vr_ids = [_post_validation(client, memodel_id, name=f"vr-{i}") for i in range(n_validations)]
-    unrelated = _post_validation(client, morphology_id, name="unrelated")
+    unrelated = _post_validation(client, ion_channel_recording_id_minimal, name="unrelated")
 
     check_db_counts(
         db,
@@ -116,9 +122,11 @@ def test_memodel_delete_cascades(
 
 
 @pytest.mark.parametrize("n_validations", [0, 1, 2], ids=["plain", "validation", "validations"])
-def test_emodel_delete_cascades(db, clients, client, emodel_id, morphology_id, n_validations):
+def test_emodel_delete_cascades(
+    db, clients, client, emodel_id, ion_channel_recording_id_minimal, n_validations
+):
     vr_ids = [_post_validation(client, emodel_id, name=f"vr-{i}") for i in range(n_validations)]
-    unrelated = _post_validation(client, morphology_id, name="unrelated")
+    unrelated = _post_validation(client, ion_channel_recording_id_minimal, name="unrelated")
 
     check_db_counts(
         db,

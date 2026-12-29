@@ -1,12 +1,18 @@
 from app.db.model import IonChannelRecording
 from app.db.types import ElectricalRecordingOrigin, ElectricalRecordingType
-from app.filters.common import ILikeSearchFilterMixin, NameFilterMixin
+from app.filters.common import (
+    ILikeSearchFilterMixin,
+    NameFilterMixin,
+    ValidationOutcomeFilterMixin,
+)
 from app.filters.ion_channel import NestedIonChannelFilter
 from app.filters.scientific_artifact import ScientificArtifactFilter
 from app.filters.validation_result import NestedValidationResultFilter
 
 
-class IonChannelRecordingFilter(ScientificArtifactFilter, NameFilterMixin, ILikeSearchFilterMixin):
+class IonChannelRecordingFilter(
+    ScientificArtifactFilter, NameFilterMixin, ILikeSearchFilterMixin, ValidationOutcomeFilterMixin
+):
     recording_type: ElectricalRecordingType | None = None
     recording_type__in: list[ElectricalRecordingType] | None = None
     recording_origin: ElectricalRecordingOrigin | None = None

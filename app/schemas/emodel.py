@@ -16,6 +16,7 @@ from app.schemas.identifiable import NestedIdentifiableRead
 from app.schemas.ion_channel_model import IonChannelModelWAssets
 from app.schemas.species import SpeciesStrainCreateMixin, SpeciesStrainReadMixin
 from app.schemas.utils import make_update_schema
+from app.schemas.validation import ValidationOutcomeReadMixin
 
 
 class ExemplarMorphology(CellMorphologyBaseMixin, NestedIdentifiableRead):
@@ -50,6 +51,7 @@ EModelAdminUpdate = make_update_schema(
 
 class EModelRead(
     EModelBaseMixin,
+    ValidationOutcomeReadMixin,
     EntityRead,
     BrainRegionReadMixin,
     SpeciesStrainReadMixin,

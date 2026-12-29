@@ -13,10 +13,12 @@ from .utils import (
     USER_SUB_ID_1,
     add_db,
     assert_request,
+    assign_validation_outcomes,
     check_admin_create_one,
     check_entity_delete_one,
     check_entity_read_many,
     check_entity_update_one,
+    check_validation_outcome,
     create_cell_morphology_id,
     upload_entity_asset,
 )
@@ -638,4 +640,10 @@ def test_admin_create_one(db, clients, json_data, mock_virtual_lab_api):
         admin_route=ADMIN_ROUTE,
         json_data=json_data,
         mock_virtual_lab_api=mock_virtual_lab_api,
+    )
+
+
+def test_validation_outcome(client, create_emodel_ids: CreateIds):
+    check_validation_outcome(
+        client, ROUTE, assign_validation_outcomes(client, create_emodel_ids(3))
     )

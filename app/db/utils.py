@@ -25,6 +25,7 @@ from app.db.model import (
     MTypeClassification,
     PrivateOnlyEntityMixin,
     TaskResult,
+    ValidatableEntityMixin,
 )
 from app.db.types import (
     ALLOWED_ASSET_LABELS_PER_ENTITY,
@@ -69,6 +70,15 @@ PRIVATE_ONLY_ENTITY_TYPES: tuple[EntityType, ...] = tuple(
         entity_type
         for entity_type, db_model_class in ENTITY_TYPE_TO_CLASS.items()
         if issubclass(db_model_class, PrivateOnlyEntityMixin)
+    )
+)
+
+# entity types that can be referenced by validation results, see ValidatableEntityMixin
+VALIDATABLE_ENTITY_TYPES: tuple[EntityType, ...] = tuple(
+    sorted(
+        entity_type
+        for entity_type, db_model_class in ENTITY_TYPE_TO_CLASS.items()
+        if issubclass(db_model_class, ValidatableEntityMixin)
     )
 )
 

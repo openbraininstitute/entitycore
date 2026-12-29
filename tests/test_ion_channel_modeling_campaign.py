@@ -9,6 +9,7 @@ from .utils import (
     add_all_db,
     add_db,
     assert_request,
+    assign_validation_outcomes,
     check_admin_create_one,
     check_authorization,
     check_entity_delete_one,
@@ -16,6 +17,7 @@ from .utils import (
     check_entity_read_response,
     check_missing,
     check_pagination,
+    create_ion_channel_recording_id,
 )
 
 ROUTE = "ion-channel-modeling-campaign"
@@ -200,3 +202,24 @@ def test_filtering_ordering(client, models):
 
     data = _req({"lifecycle_status": "active"})
     assert len(data) == len(models)
+
+
+def test_input_recordings_validation_outcome(client, json_data, ion_channel_recording_json_data):
+    recording_ids = [
+        str(
+            create_ion_channel_recording_id(
+                client, ion_channel_recording_json_data | {"name": f"recording-{i}"}
+            )
+        )
+        for i in range(3)
+    ]
+    ids_by_outcome = assign_validation_outcomes(client, recording_ids)
+    input_recordings = [{"id": recording_id} for recording_id in recording_ids]
+    campaign_id = assert_request(
+        client.post, url=ROUTE, json=json_data | {"input_recordings": input_recordings}
+    ).json()["id"]
+
+    data = assert_request(client.get, url=f"{ROUTE}/{campaign_id}").json()
+    assert {r["id"]: r["validation_outcome"] for r in data["input_recordings"]} == {
+        recording_id: outcome for outcome, recording_id in ids_by_outcome.items()
+    }

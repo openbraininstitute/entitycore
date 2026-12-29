@@ -14,6 +14,7 @@ from app.schemas.scientific_artifact import (
     ScientificArtifactRead,
 )
 from app.schemas.utils import make_update_schema
+from app.schemas.validation import ValidationOutcomeReadMixin
 
 
 class IonChannelRecordingBase(ElectricalCellRecordingBaseMixin):
@@ -56,6 +57,7 @@ IonChannelRecordingAdminUpdate = make_update_schema(
 
 class NestedIonChannelRecordingRead(
     IonChannelRecordingBase,
+    ValidationOutcomeReadMixin,
     NestedScientificArtifactRead,
 ):
     pass
@@ -63,6 +65,7 @@ class NestedIonChannelRecordingRead(
 
 class IonChannelRecordingRead(
     IonChannelRecordingBase,
+    ValidationOutcomeReadMixin,
     ScientificArtifactRead,
     ContributionReadWithoutEntityMixin,
 ):

@@ -8,6 +8,7 @@ from app.filters.common import (
     ILikeSearchFilterMixin,
     MTypeClassFilterMixin,
     NameFilterMixin,
+    ValidationOutcomeFilterMixin,
 )
 from app.filters.entity import EntityFilterMixin
 from app.filters.ion_channel_model import NestedIonChannelModelFilter
@@ -34,6 +35,7 @@ class EModelFilter(
     SpeciesFilterMixin,
     NameFilterMixin,
     ILikeSearchFilterMixin,
+    ValidationOutcomeFilterMixin,
     CustomFilter,
 ):
     score__lte: float | None = None

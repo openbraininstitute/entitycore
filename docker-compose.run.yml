@@ -51,6 +51,11 @@ services:
 #    - -clog_statement=all
     - -clog_min_duration_statement=100ms
     - -clog_lock_waits=on
+    # planner settings of the production RDS, so that the local plans match production
+    - -crandom_page_cost=1.1
+    - -cjit=off
+    - -ceffective_io_concurrency=200
+    - -ceffective_cache_size=16GB
 
   rustfs:
     image: rustfs/rustfs:1.0.0

@@ -1687,6 +1687,7 @@ def check_entity_delete_one(
     private_json_data: dict | None = None,
     *,
     private_only: bool = False,
+    has_lifecycle_status: bool = True,
 ):
     """Check that delete operations respect authorization rules.
 
@@ -1696,9 +1697,14 @@ def check_entity_delete_one(
             constraints that differ between public and private parents.
         private_only: True if the entity must always be private (PrivateOnlyEntityMixin).
             No public entity is created.
+        has_lifecycle_status: False for resources without lifecycle_status (activities).
+            Public resources are then not checked as draft.
     """
     if private_json_data is None:
         private_json_data = json_data
+
+    if has_lifecycle_status:
+        json_data = {**json_data, "lifecycle_status": EntityLifecycleStatus.active}
 
     def _assert_found(client, model_id):
         assert_request(client.get, url=f"{route}/{model_id}")
@@ -1721,14 +1727,10 @@ def check_entity_delete_one(
         assert data["message"] == "Service admin role required"
 
     def _req_count(client, client_route, model_id):
-        for db_class, count in expected_counts_before.items():
-            assert count_db_class(db, db_class) == count
-
+        check_db_counts(db, expected_counts_before)
         data = assert_request(client.delete, url=f"{client_route}/{model_id}").json()
         assert data["id"] == str(model_id)
-
-        for db_class, count in expected_counts_after.items():
-            assert count_db_class(db, db_class) == count
+        check_db_counts(db, expected_counts_after)
 
     model_id = _create_model_id(clients.user_1, private_json_data | {"authorized_public": False})
 
@@ -1796,14 +1798,50 @@ def check_entity_delete_one(
     # project members may delete private resources they have created
     _req_count(clients.user_3, route, model_id)
 
+    if has_lifecycle_status:
+        public_draft_data = json_data | {
+            "authorized_public": True,
+            "lifecycle_status": EntityLifecycleStatus.draft,
+        }
+
+        model_id = _create_model_id(clients.user_3, public_draft_data)
+
+        # project admins may not delete public draft resources they did not create
+        _assert_forbidden(clients.user_1, model_id)
+
+        # project admins may not delete public draft resources in projects they have no access
+        _assert_forbidden(clients.user_2, model_id)
+
+        # service maintainers may not delete public draft resources they have no access
+        _assert_forbidden(clients.maintainer_2, model_id)
+
+        # project members may delete public draft resources they have created
+        _req_count(clients.user_3, route, model_id)
+
+        model_id = _create_model_id(clients.user_1, public_draft_data)
+
+        # project admins may delete public draft resources they have created
+        _req_count(clients.user_1, route, model_id)
+
+        model_id = _create_model_id(
+            clients.user_3,
+            json_data
+            | {"authorized_public": True, "lifecycle_status": EntityLifecycleStatus.disqualified},
+        )
+
+        # project members may not delete public disqualified resources they have created
+        _assert_forbidden(clients.user_3, model_id)
+
+        # service admins may delete public disqualified resources
+        _req_count(clients.admin, admin_route, model_id)
+
     model_id = _create_model_id(clients.user_3, json_data | {"authorized_public": True})
 
-    # project members may not delete public resources they have created
+    # project members may not delete public active resources they have created
     _assert_forbidden(clients.user_3, model_id)
 
 
-# so far they don't differ
-check_activity_delete_one = check_entity_delete_one
+check_activity_delete_one = functools.partial(check_entity_delete_one, has_lifecycle_status=False)
 
 
 def check_deletion_cascades(

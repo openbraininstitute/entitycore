@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db.auth import select_unauthorized_entities
 from app.db.model import Identifiable, Person, PlatformUser
+from app.db.types import EntityLifecycleStatus
 from app.errors import suppress_unique_violation
 from app.queries.types import NestedRelationships
 from app.schemas.auth import UserContext, UserProfile
@@ -94,21 +95,29 @@ def is_user_authorized_for_deletion(  # ruff:ignore[too-many-return-statements]
     if user_context.is_service_maintainer:
         return project_id in user_context.user_project_ids
 
-    # from here and below public entities cannot be deleted
+    # Project users may delete only the public entities they created that are still draft
     if obj.authorized_public:  # pyright: ignore [reportAttributeAccessIssue]
-        return False
+        is_draft = getattr(obj, "lifecycle_status", None) == EntityLifecycleStatus.draft
+        return (
+            is_draft
+            and project_id in user_context.user_project_ids
+            and _is_creator(db, user_context, obj)
+        )
 
     # Project admins may delete private entities within their projects
     if project_id in user_context.admin_project_ids:
         return True
 
     # Project members may delete only the private entities they themselves created
-    if project_id in user_context.member_project_ids and (
-        db_user := get_user(db, user_context.profile.subject)
-    ):
-        return db_user.id == obj.created_by_id
+    if project_id in user_context.member_project_ids:
+        return _is_creator(db, user_context, obj)
 
     return False
+
+
+def _is_creator(db: Session, user_context: UserContext, obj: Identifiable) -> bool:
+    db_user = get_user(db, user_context.profile.subject)
+    return db_user is not None and db_user.id == obj.created_by_id
 
 
 def is_user_authorized_for_clone(

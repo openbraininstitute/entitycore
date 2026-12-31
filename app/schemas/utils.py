@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field, create_model
 
@@ -36,7 +36,10 @@ def make_update_schema(
     """
 
     def make_optional(field):
-        return Annotated[field.annotation | None, Field(default=None)]
+        if field.metadata:
+            annotation: Any = Annotated[field.annotation, *field.metadata]
+            return (annotation | None, Field(default=None))
+        return (field.annotation | None, Field(default=None))
 
     if excluded_fields is None:
         excluded = DEFAULT_EXCLUDED_FIELDS
@@ -51,7 +54,10 @@ def make_update_schema(
             continue
 
         if name in preserved_fields:
-            fields[name] = Annotated[field.annotation, Field(default=field.default)]
+            annotation = (
+                Annotated[field.annotation, *field.metadata] if field.metadata else field.annotation
+            )
+            fields[name] = (annotation, Field(default=field.default))
             continue
 
         fields[name] = make_optional(field)

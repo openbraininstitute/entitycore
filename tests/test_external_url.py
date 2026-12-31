@@ -235,3 +235,15 @@ def test_update_one(clients, json_data):
             "source": "modeldb",
         },
     )
+
+
+def test_update_one__url(clients, json_data):
+    check_global_update_one(
+        route=ROUTE,
+        admin_route=ADMIN_ROUTE,
+        clients=clients,
+        json_data=json_data,
+        patch_payload={
+            "url": "https://channelpedia.epfl.ch/wikipages/189",
+        },
+    )
